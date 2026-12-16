@@ -9,4 +9,12 @@ sh.Run "python -m http.server 8000", 0, False
 
 ' Laisse le serveur démarrer, puis ouvre l'app dans le navigateur par défaut.
 WScript.Sleep 1200
-sh.Run "http://localhost:8000/index.html", 1, False
+
+' Profil Chrome impose : la bibliotheque (IndexedDB) est propre a chaque profil,
+' le profil actif du moment pourrait donc afficher une bibliotheque vide.
+chrome = sh.ExpandEnvironmentStrings("%ProgramFiles%") & "\Google\Chrome\Application\chrome.exe"
+If CreateObject("Scripting.FileSystemObject").FileExists(chrome) Then
+  sh.Run """" & chrome & """ --profile-directory=""Default"" ""http://localhost:8000/index.html""", 1, False
+Else
+  sh.Run "http://localhost:8000/index.html", 1, False
+End If
