@@ -1,20 +1,20 @@
 // app.js — Orchestration complète de MuseDesk
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
-import * as db from './db.js?v=39';
-import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=39';
-import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=39';
-import { LocalFolderProvider } from './fsprovider.js?v=39';
-import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=39';
-import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=39';
-import * as live from './live.js?v=39';
+import * as db from './db.js?v=40';
+import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=40';
+import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=40';
+import { LocalFolderProvider } from './fsprovider.js?v=40';
+import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=40';
+import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=40';
+import * as live from './live.js?v=40';
 import { DRUM_STYLES, normalizeDrums, normalizeBpm, bpmFromTaps, generateBar, pickSample, beatsPerBar, KIT_SAMPLES,
-  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=39';
-import { createDrumPlayer } from './drumplayer.js?v=39';
-import { parseMidi, buildDrumTrack } from './midi.js?v=39';
-import { findMidi } from './midisearch.js?v=39';
-import { fetchSongBpm } from './getsongbpm.js?v=39';
-import { fetchReccoBpm } from './reccobeats.js?v=39';
+  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=40';
+import { createDrumPlayer } from './drumplayer.js?v=40';
+import { parseMidi, buildDrumTrack } from './midi.js?v=40';
+import { findMidi } from './midisearch.js?v=40';
+import { fetchSongBpm } from './getsongbpm.js?v=40';
+import { fetchReccoBpm } from './reccobeats.js?v=40';
 
 // ============================================================
 // ÉTAT APPLICATIF
@@ -50,6 +50,7 @@ const state = {
 
   // Diagrammes d'accords
   showDiagrams: false,
+  showConductor: true, // colonne « plan du morceau » du Lecteur (écran large)
 
   // Édition en cours (null = import, id = édition)
   editingSongId: null,
@@ -1298,6 +1299,87 @@ function renderSong() {
 
   // Diagrammes (re-render car la transposition peut avoir changé)
   renderChordDiagrams();
+  renderConductor();
+}
+
+// --- « Le Conducteur » : plan du morceau + doigtés, à droite de la grille ----
+// Lu depuis le DOM rendu, pas re-parsé : les accords sont déjà transposés et
+// chaque entrée pointe directement sur son repère [Verse]/[Chorus].
+// La section en cours est celle que franchit une ligne de lecture qui descend
+// du haut au bas de l'écran à mesure du défilement : avec une ligne fixe en
+// haut, les dernières sections ne seraient jamais atteintes (le défilement
+// s'arrête avant).
+const conductor = { marks: [], current: -1, pin: null };
+
+function renderConductor() {
+  const content = $('#reader-content');
+  const list = $('#conductor-sections');
+  conductor.marks = [...content.querySelectorAll('.section')];
+  conductor.current = -1;
+  conductor.pin = null;
+
+  list.innerHTML = '';
+  conductor.marks.forEach((mark, i) => {
+    const chords = new Set();
+    for (let el = mark.nextElementSibling; el && !el.matches('.section'); el = el.nextElementSibling) {
+      for (const c of el.querySelectorAll('.chord')) if (c.textContent.trim()) chords.add(c.textContent.trim());
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.section = String(i);
+    btn.innerHTML = `<b lang="en">${escapeHTML(mark.textContent)}</b>` +
+      (chords.size ? `<span class="conductor-seq">${[...chords].map(escapeHTML).join(' · ')}</span>` : '');
+    const li = document.createElement('li');
+    li.append(btn);
+    list.append(li);
+  });
+
+  const chords = getDistinctChords();
+  $('#conductor-diagrams').replaceChildren(...chords.map(chordDiagramItem));
+  $('#conductor-plan').hidden = !conductor.marks.length;
+  $('#conductor-chords').hidden = !chords.length || !state.showChords;
+  // 2 colonnes : la grille a besoin de toute la largeur.
+  const visible = state.showConductor && !state.twoCol &&
+    (conductor.marks.length > 0 || (chords.length > 0 && state.showChords));
+  $('#view-reader').classList.toggle('with-conductor', visible);
+  updateConductor();
+}
+
+function updateConductor() {
+  if (!conductor.marks.length || !$('#view-reader').classList.contains('with-conductor')) return;
+  const content = $('#reader-content');
+  // Section choisie au doigt : elle le reste tant que la page n'a pas bougé.
+  if (conductor.pin && Math.abs(content.scrollTop - conductor.pin.top) > 24) conductor.pin = null;
+  let index = 0;
+  if (conductor.pin) {
+    index = conductor.pin.index;
+  } else {
+    const max = content.scrollHeight - content.clientHeight;
+    const pct = max > 0 ? content.scrollTop / max : 0;
+    const line = content.getBoundingClientRect().top + pct * content.clientHeight;
+    conductor.marks.forEach((m, i) => { if (m.getBoundingClientRect().top <= line) index = i; });
+  }
+  if (index === conductor.current) return;
+  conductor.current = index;
+  [...$('#conductor-sections').children].forEach((li, i) => {
+    if (i === index) li.firstChild.setAttribute('aria-current', 'true');
+    else li.firstChild.removeAttribute('aria-current');
+  });
+  // Plan plus long que la colonne : suivre, sans jamais bouger la page elle-même.
+  const list = $('#conductor-sections');
+  const li = list.children[index];
+  list.scrollTop = li.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
+}
+
+function goToSection(index) {
+  if (isFollower()) return; // le leader mène
+  const content = $('#reader-content');
+  const mark = conductor.marks[index];
+  if (!mark) return;
+  // Saut immédiat, sans défilement animé : en jouant, on veut lire tout de suite.
+  content.scrollTop += mark.getBoundingClientRect().top - content.getBoundingClientRect().top - 24;
+  conductor.pin = { index, top: content.scrollTop };
+  updateConductor();
 }
 
 // --- Item 1 (itér.6) : écran toujours allumé (Wake Lock) --------------------
@@ -1402,6 +1484,7 @@ function persistReaderPrefs() {
   try {
     localStorage.setItem('musedesk:fontSize', String(state.fontSize));
     localStorage.setItem('musedesk:scrollSpeed', String(state.scrollSpeed));
+    localStorage.setItem('musedesk:conductor', state.showConductor ? '1' : '0');
   } catch { /* quota/private mode */ }
 }
 // Relecture au boot, avec validation défensive : un localStorage corrompu ou
@@ -1424,12 +1507,16 @@ function loadReaderPrefs() {
       if (Number.isFinite(sp)) state.scrollSpeed = Math.max(1, Math.min(10, sp));
     }
   } catch { /* quota/private mode */ }
+  try {
+    state.showConductor = localStorage.getItem('musedesk:conductor') !== '0';
+  } catch { /* quota/private mode */ }
 }
 
 // --- Taille de police -------------------------------------------------------
 function applyFontSize() {
   $('#reader-content').style.fontSize = state.fontSize + 'px';
   $('#font-slider').value = state.fontSize;
+  updateConductor(); // les repères ont bougé
   pushLiveStateNow();
   persistReaderPrefs(); // item 2 : écrit à chaque changement (A-/A+, curseur panneau)
 }
@@ -3250,6 +3337,17 @@ function getDistinctChords() {
   return out;
 }
 
+// Une case de diagramme (bande du bas et colonne du Conducteur)
+function chordDiagramItem(chord) {
+  const data = CHORD_DICT[chord];
+  const wrap = document.createElement('div');
+  wrap.className = 'chord-diagram-item';
+  wrap.innerHTML = data
+    ? buildChordSVG(chord, data)
+    : `<div class="chord-diagram-unknown">${escapeHTML(chord)}</div>`; // inconnu : juste le nom
+  return wrap;
+}
+
 // Affiche ou cache la bande de diagrammes
 function renderChordDiagrams() {
   const bar = $('#chord-diagrams-bar');
@@ -3270,16 +3368,7 @@ function renderChordDiagrams() {
   cancelDismiss(bar); // annule une fermeture en vol si re-affichée vite (retoggle)
   bar.innerHTML = '';
   for (const chord of chords) {
-    const data = CHORD_DICT[chord];
-    const wrap = document.createElement('div');
-    wrap.className = 'chord-diagram-item';
-    if (data) {
-      wrap.innerHTML = buildChordSVG(chord, data);
-    } else {
-      // Accord inconnu : juste le nom
-      wrap.innerHTML = `<div class="chord-diagram-unknown">${escapeHTML(chord)}</div>`;
-    }
-    bar.appendChild(wrap);
+    bar.appendChild(chordDiagramItem(chord));
   }
   bar.hidden = false;
 }
@@ -3769,6 +3858,7 @@ function bindAllEvents() {
     $('#toggle-chords').textContent = state.showChords ? '✓' : '';
     $('#toggle-chords').setAttribute('aria-pressed', String(state.showChords));
     $('#reader-content').classList.toggle('no-chords', !state.showChords);
+    renderConductor();
   });
 
   // ---- Métronome ----
@@ -3835,6 +3925,31 @@ function bindAllEvents() {
     $('#toggle-diagrams').setAttribute('aria-pressed', String(state.showDiagrams));
     renderChordDiagrams();
   });
+
+  // ---- Conducteur ----
+  const syncConductorBox = () => {
+    $('#toggle-conductor').classList.toggle('on', state.showConductor);
+    $('#toggle-conductor').textContent = state.showConductor ? '✓' : '';
+    $('#toggle-conductor').setAttribute('aria-pressed', String(state.showConductor));
+  };
+  syncConductorBox(); // préférence relue au démarrage
+  $('#toggle-conductor').addEventListener('click', () => {
+    state.showConductor = !state.showConductor;
+    syncConductorBox();
+    persistReaderPrefs();
+    renderConductor();
+  });
+  $('#conductor-sections').addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    goToSection(Number(btn.dataset.section));
+    // Au doigt ou à la souris, rendre le focus : sinon Espace (pédale) relancerait
+    // ce saut au lieu de lancer le défilement. Au clavier, le focus reste.
+    if (e.detail > 0) btn.blur();
+  });
+  $('#reader-content').addEventListener('scroll', updateConductor, { passive: true });
+  // Couvre aussi le passage caché → visible : avant, toutes les mesures valent 0.
+  new ResizeObserver(() => { conductor.current = -1; updateConductor(); }).observe($('#reader-content'));
 
   // ---- Réglages ----
   $('#nav-settings').addEventListener('click', () => {
@@ -4068,6 +4183,7 @@ function bindAllEvents() {
     makeA11yButton(el, el.dataset.capo === '0' ? 'Sans capo' : `Capo ${el.dataset.capo}`));
   makeA11yButton($('#toggle-chords'), 'Afficher les accords');
   makeA11yButton($('#toggle-diagrams'), 'Afficher les diagrammes guitare');
+  makeA11yButton($('#toggle-conductor'), 'Afficher le plan du morceau');
   // aria-labels sur les boutons-icônes du lecteur
   $('#btn-font-dec')?.setAttribute('aria-label', 'Réduire la taille du texte');
   $('#btn-font-inc')?.setAttribute('aria-label', 'Agrandir la taille du texte');
