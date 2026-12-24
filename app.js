@@ -1,20 +1,21 @@
 // app.js — Orchestration complète de MuseDesk
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
-import * as db from './db.js?v=40';
-import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=40';
-import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=40';
-import { LocalFolderProvider } from './fsprovider.js?v=40';
-import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=40';
-import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=40';
-import * as live from './live.js?v=40';
+import * as db from './db.js?v=41';
+import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=41';
+import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=41';
+import { LocalFolderProvider } from './fsprovider.js?v=41';
+import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=41';
+import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=41';
+import * as live from './live.js?v=41';
+import { CHORD_DICT, barreSpan } from './chords.js?v=41';
 import { DRUM_STYLES, normalizeDrums, normalizeBpm, bpmFromTaps, generateBar, pickSample, beatsPerBar, KIT_SAMPLES,
-  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=40';
-import { createDrumPlayer } from './drumplayer.js?v=40';
-import { parseMidi, buildDrumTrack } from './midi.js?v=40';
-import { findMidi } from './midisearch.js?v=40';
-import { fetchSongBpm } from './getsongbpm.js?v=40';
-import { fetchReccoBpm } from './reccobeats.js?v=40';
+  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=41';
+import { createDrumPlayer } from './drumplayer.js?v=41';
+import { parseMidi, buildDrumTrack } from './midi.js?v=41';
+import { findMidi } from './midisearch.js?v=41';
+import { fetchSongBpm } from './getsongbpm.js?v=41';
+import { fetchReccoBpm } from './reccobeats.js?v=41';
 
 // ============================================================
 // ÉTAT APPLICATIF
@@ -3178,54 +3179,6 @@ async function deleteSongFromEdit() {
 // DIAGRAMMES D'ACCORDS GUITARE (SVG inline)
 // ============================================================
 
-// Dictionnaire d'accords ouverts (cordes EADGBE, index 0 = corde 6 = Mi grave)
-// Chaque entrée : { frets:[e6,A,D,G,B,e1], fingers:[...], barre:null|{fret,from,to} }
-// -1 = corde étouffée (×), 0 = à vide (○)
-const CHORD_DICT = {
-  'C':    { frets: [-1, 3, 2, 0, 1, 0] },
-  'D':    { frets: [-1,-1, 0, 2, 3, 2] },
-  'E':    { frets: [ 0, 2, 2, 1, 0, 0] },
-  'G':    { frets: [ 3, 2, 0, 0, 0, 3] },
-  'A':    { frets: [-1, 0, 2, 2, 2, 0] },
-  'Am':   { frets: [-1, 0, 2, 2, 1, 0] },
-  'Em':   { frets: [ 0, 2, 2, 0, 0, 0] },
-  'Dm':   { frets: [-1,-1, 0, 2, 3, 1] },
-  'F':    { frets: [-1,-1, 3, 2, 1, 1], barre: { fret:1, from:0, to:1 } },
-  'C7':   { frets: [-1, 3, 2, 3, 1, 0] },
-  'D7':   { frets: [-1,-1, 0, 2, 1, 2] },
-  'E7':   { frets: [ 0, 2, 0, 1, 0, 0] },
-  'G7':   { frets: [ 3, 2, 0, 0, 0, 1] },
-  'A7':   { frets: [-1, 0, 2, 0, 2, 0] },
-  'B7':   { frets: [-1, 2, 1, 2, 0, 2] },
-  'Em7':  { frets: [ 0, 2, 0, 0, 0, 0] },
-  'Am7':  { frets: [-1, 0, 2, 0, 1, 0] },
-  'Dm7':  { frets: [-1,-1, 0, 2, 1, 1] },
-  'Cadd9':{ frets: [-1, 3, 2, 0, 3, 3] },
-  'Dsus4':{ frets: [-1,-1, 0, 2, 3, 3] },
-  'Asus4':{ frets: [-1, 0, 2, 2, 3, 0] },
-  'Esus4':{ frets: [ 0, 2, 2, 2, 0, 0] },
-  'Bm':   { frets: [-1, 2, 4, 4, 3, 2], barre: { fret:2, from:0, to:5 } },
-  'F#m':  { frets: [-1,-1, 4, 6, 6, 5], barre: { fret:2, from:0, to:5 } },
-  // Variantes orthographiques (transpositions fréquentes)
-  'A#':   { frets: [-1, 1, 3, 3, 3, 1], barre: { fret:1, from:0, to:5 } },
-  'Bb':   { frets: [-1, 1, 3, 3, 3, 1], barre: { fret:1, from:0, to:5 } },
-  'C#':   { frets: [-1, 4, 6, 6, 6, 4], barre: { fret:4, from:0, to:5 } },
-  'Db':   { frets: [-1, 4, 6, 6, 6, 4], barre: { fret:4, from:0, to:5 } },
-  'D#':   { frets: [-1, 6, 8, 8, 8, 6], barre: { fret:6, from:0, to:5 } },
-  'Eb':   { frets: [-1, 6, 8, 8, 8, 6], barre: { fret:6, from:0, to:5 } },
-  'F#':   { frets: [-1,-1, 4, 6, 6, 5], barre: { fret:2, from:0, to:5 } },
-  'Gb':   { frets: [-1,-1, 4, 6, 6, 5], barre: { fret:2, from:0, to:5 } },
-  'G#':   { frets: [-1,-1, 6, 8, 8, 7], barre: { fret:4, from:0, to:5 } },
-  'Ab':   { frets: [-1,-1, 6, 8, 8, 7], barre: { fret:4, from:0, to:5 } },
-  'B':    { frets: [-1, 2, 4, 4, 4, 2], barre: { fret:2, from:0, to:5 } },
-  'C#m':  { frets: [-1, 4, 6, 6, 5, 4], barre: { fret:4, from:0, to:5 } },
-  'Dbm':  { frets: [-1, 4, 6, 6, 5, 4], barre: { fret:4, from:0, to:5 } },
-  'D#m':  { frets: [-1, 6, 8, 8, 7, 6], barre: { fret:6, from:0, to:5 } },
-  'Ebm':  { frets: [-1, 6, 8, 8, 7, 6], barre: { fret:6, from:0, to:5 } },
-  'F#m7': { frets: [-1,-1, 4, 4, 5, 2] },
-  'Bm7':  { frets: [-1, 2, 4, 2, 3, 2], barre: { fret:2, from:0, to:5 } },
-};
-
 // Génère un SVG de manche de guitare (5 frettes × 6 cordes)
 function buildChordSVG(name, data) {
   const W = 64, H = 90;
@@ -3252,14 +3205,14 @@ function buildChordSVG(name, data) {
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" class="chord-svg" title="${name}">`;
 
   // Nom de l'accord
-  svg += `<text x="${W/2}" y="13" text-anchor="middle" class="chord-svg-name">${escapeHTML(name)}</text>`;
+  svg += `<text x="${W/2}" y="9" text-anchor="middle" class="chord-svg-name">${escapeHTML(name)}</text>`;
 
   // Sillet (frette 0) — double trait si on démarre à 1
   if (startFret === 1) {
     svg += `<rect x="${PL-1}" y="${PT-4}" width="${W-PL-PR+2}" height="4" rx="1" class="chord-svg-nut"/>`;
   } else {
     // Indicateur de position (numéro de frette)
-    svg += `<text x="${W-2}" y="${PT + rh/2 + 4}" text-anchor="end" class="chord-svg-fret-num">${startFret}fr</text>`;
+    svg += `<text x="${W-2}" y="${PT - 4}" text-anchor="end" class="chord-svg-fret-num">${startFret}fr</text>`;
   }
 
   // Lignes de frettes
@@ -3274,24 +3227,18 @@ function buildChordSVG(name, data) {
     svg += `<line x1="${x}" y1="${PT}" x2="${x}" y2="${PT + rows * rh}" class="chord-svg-string"/>`;
   }
 
-  // Barre (si présente)
-  if (data.barre) {
-    const { fret, from, to } = data.barre;
-    const row = fret - startFret;
-    if (row >= 0 && row < rows) {
-      const y   = cy(row) + rh / 2;
-      const x1  = cx(from === 0 ? cols - 1 : from);
-      const x2  = cx(to   === 5 ? 0         : to  );
-      const xl  = Math.min(x1, x2);
-      const xr  = Math.max(x1, x2);
-      svg += `<rect x="${xl}" y="${y - 5}" width="${xr - xl}" height="10" rx="5" class="chord-svg-barre"/>`;
-    }
+  // Barré (si présent)
+  const span = barreSpan(data);
+  if (span) {
+    const y = cy(data.barre - startFret) + rh / 2;
+    const [x1, x2] = span.map(cx);
+    svg += `<rect x="${x1}" y="${y - 5}" width="${x2 - x1}" height="10" rx="5" class="chord-svg-barre"/>`;
   }
 
   // Points (doigts) et symboles corde vide / étouffée
   for (let c = 0; c < cols; c++) {
     const f = frets[c];
-    const x = cx(cols - 1 - c); // corde 0 = Mi grave = gauche → droite visuellement = e1
+    const x = cx(c); // corde 0 = mi grave, à gauche (convention des diagrammes)
     if (f === -1) {
       // Corde étouffée ×
       svg += `<text x="${x}" y="${PT - 6}" text-anchor="middle" class="chord-svg-mute">×</text>`;

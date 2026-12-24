@@ -68,6 +68,7 @@ choix — **lis-les avant de modifier**, ils contiennent le raisonnement.
 |---|---|
 | `app.js` | Orchestration complète et rendu. ~3 600 lignes — le gros du produit. |
 | `db.js` | Persistance locale IndexedDB, sans librairie |
+| `chords.js` | Doigtés de guitare, notes vérifiées par `chords.test.js` |
 | `parser.js` | Parse ChordPro inline **et** Ultimate Guitar (accords au-dessus des paroles) |
 | `sync.js` | Synchro Google Drive via Google Identity Services |
 | `fsprovider.js` | Synchro par fichier local (File System Access API), sans OAuth |
