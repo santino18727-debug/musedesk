@@ -256,6 +256,29 @@ Speaking [C]words of wisdom, [G]let it [F]be [C]
       assert.ok(html.includes('<span class="chord">D</span>')); // Transposed C to D
     });
 
+    const lyrics = (html) => [...html.matchAll(/<span class="lyric">([^<]*)/g)].map((m) => m[1]);
+
+    test('un mot coupe par un accord reste d un seul tenant', () => {
+      const html = renderSongHTML('[A]Warm smell ris[E]ing up');
+      const word = html.slice(html.indexOf('<span class="word">'));
+      assert.deepStrictEqual(lyrics(word), ['ris', 'ing ', 'up']);
+      assert.ok(word.includes('<span class="chord">E</span><span class="lyric">ing </span>'));
+    });
+
+    test('un long passage sans accord peut passer a la ligne aux espaces', () => {
+      const html = renderSongHTML('[G]On a dark desert');
+      assert.deepStrictEqual(lyrics(html), ['On ', 'a ', 'dark ', 'desert']);
+    });
+
+    test('un accord plus long que sa syllabe ne creuse pas les paroles', () => {
+      const html = renderSongHTML('[C#m7]a b c d e');
+      assert.ok(html.includes('<span class="chord">C#m7</span><span class="lyric">a b </span>'));
+    });
+
+    test('une suite d accords seuls garde ses points de coupure', () => {
+      assert.ok(!renderSongHTML('[C][G][Am]').includes('class="word"'));
+    });
+
     test('escapes HTML', () => {
       const raw = '[C]1 < 2 & 3 > 1';
       const html = renderSongHTML(raw);
