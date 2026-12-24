@@ -1591,24 +1591,93 @@ body.pupitre-follower #btn-pupitre { opacity: .45; }
   padding: 0 6px; font-size: 11px; font-weight: 700;
   text-transform: uppercase; letter-spacing: .12em; color: var(--text-3);
 }
-.dialog .drum-check { display: flex; align-items: center; gap: 10px; color: var(--text); }
-.dialog .drum-check input { width: auto; margin: 0; accent-color: var(--accent); inline-size: 18px; block-size: 18px; }
-.drum-fields[hidden] { display: none; }
-.drum-fields > .hint { display: block; margin: -8px 0 14px; font-size: 12px; }
-.drum-bpm { display: flex; align-items: flex-end; gap: 10px; }
-.drum-bpm label { flex: 1; }
-.drum-bpm .btn { margin-bottom: 14px; min-width: 72px; }
-.drum-bpm .btn.mini-x { min-width: 44px; padding-inline: 8px; }
-.drum-midi { margin: 0 0 14px; padding: 10px 12px; border: 1px dashed var(--border, currentColor); border-radius: 8px; }
-.drum-midi > .hint { margin: 0 0 8px; font-size: 12px; }
+.dialog .drum-check {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  color: var(--text); cursor: pointer; min-height: 32px; margin-bottom: 8px;
+}
+/* Interrupteur : une rainure creusée, un jeton d'or qui y coulisse. Reste une
+   vraie case à cocher (clavier, lecteur d'écran, contraste forcé plus bas). */
+.dialog .drum-check input {
+  -webkit-appearance: none; appearance: none;
+  flex: none; position: relative; width: 46px; height: 26px; margin: 0; padding: 0;
+  border: 1px solid var(--text-3); border-radius: var(--r-pill);
+  background: var(--bg-1); box-shadow: var(--sh-deboss); cursor: pointer;
+}
+.drum-check input::before {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--text-3); box-shadow: var(--sh-plate);
+  transition: transform var(--t-fast), background var(--t-fast);
+}
+.dialog .drum-check input:checked { border-color: var(--accent); background: var(--accent-tint); }
+.drum-check input:checked::before { transform: translateX(20px); background: var(--accent); }
+.dialog .drum-check input:focus-visible { box-shadow: var(--sh-glow-accent); }
+
+.drum-fields[hidden], .drum-settings [hidden] { display: none !important; }
+.drum-group { padding-bottom: 12px; }
+/* Même signature que les repères [Verse]/[Chorus] du Lecteur : petites
+   capitales d'or, filet en tirets qui s'efface. */
+.drum-title {
+  display: flex; align-items: center; gap: 10px; margin: 6px 0 10px;
+  font-family: var(--display); font-size: 12px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .14em; color: var(--accent);
+}
+.drum-title::after {
+  content: ""; flex: 1; height: 1px;
+  background: linear-gradient(90deg, var(--accent-line) 55%, transparent 55%) 0 0 / 7px 1px repeat-x;
+  -webkit-mask-image: linear-gradient(90deg, #000, transparent);
+          mask-image: linear-gradient(90deg, #000, transparent);
+}
+.drum-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.dialog .drum-row label, .dialog .drum-impro { margin-bottom: 0; font-size: 13px; }
+.drum-row .btn, .dialog .drum-row select { min-height: 46px; }
+.drum-group .hint { font-size: 12px; }
+.drum-group > .hint { display: block; margin-top: 8px; }
+/* Chiffres en Cormorant, comme l'afficheur du métronome. */
+.dialog .drum-num input {
+  width: 92px; height: 46px; padding: 0 8px; text-align: center;
+  font-family: var(--display-xl); font-size: 26px; font-weight: 700; color: var(--chord);
+  font-variant-numeric: lining-nums; /* chiffres elzéviriens par défaut : mal centrés */
+  box-shadow: var(--sh-deboss);
+  -moz-appearance: textfield; appearance: textfield;
+}
+.drum-num input::-webkit-inner-spin-button,
+.drum-num input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.dialog .drum-num input:focus { box-shadow: var(--sh-glow-accent); }
+.drum-num-end { margin-left: auto; }
+.drum-keys { display: flex; gap: 6px; }
+.drum-keys .btn { min-width: 46px; justify-content: center; }
+.drum-keys .drum-tap { min-width: 72px; border-color: var(--accent-line); color: var(--accent); font-weight: 600; }
+.dialog .drum-style { flex: 1 1 200px; }
+#edit-drum-preview { min-width: 118px; justify-content: center; }
+.drum-midi {
+  margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 8px 12px;
+}
+.drum-midi > .hint { flex: 1 1 180px; }
 .drum-midi-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.drum-midi [hidden], .drum-proc[hidden] { display: none !important; }
-.drum-proc { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; margin-top: 10px; }
+.drum-midi-actions .btn { font-size: 13px; min-height: 40px; }
+.drum-ico {
+  width: 15px; height: 15px; flex: none; fill: none; stroke: var(--accent);
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.drum-proc { flex: 1 0 100%; display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
 .drum-proc progress { width: 100%; height: 8px; accent-color: var(--accent, currentColor); }
 .drum-proc span { grid-column: 1; font-size: 12px; }
 .drum-proc .btn { grid-row: 1 / span 2; grid-column: 2; }
 .dialog input[type="range"] { padding: 0; border: 0; background: none; box-shadow: none; accent-color: var(--accent); }
+.dialog input[type="range"]:focus-visible { box-shadow: var(--sh-glow-accent); }
+/* Rail rempli d'or jusqu'au pouce ; --fill est posé par syncDrumFieldsUI(). */
+#edit-impro::-webkit-slider-runnable-track {
+  background: linear-gradient(90deg, var(--accent) var(--fill, 0%), var(--border-strong) var(--fill, 0%));
+}
+#edit-impro::-moz-range-track { background: var(--border-strong); }
+#edit-impro::-moz-range-progress { height: 5px; border-radius: 99px; background: var(--accent); }
 #edit-impro-val { float: right; font-family: var(--mono); color: var(--text); }
+
+@media (forced-colors: active) {
+  .dialog .drum-check input { -webkit-appearance: auto; appearance: auto; width: 20px; height: 20px; }
+  .drum-check input::before { content: none; }
+}
 
 /* Picker de morceaux (dans le dialogue d'ajout setlist) */
 .song-picker-list {
@@ -2213,6 +2282,7 @@ body.pupitre-follower #btn-pupitre { opacity: .45; }
   .metro-pop.closing { animation-name: metroOutMobile; }
   .chord-diagrams-bar { padding: 8px 14px; }
   .dialog { padding: 18px; }
+  .drum-num-end { margin-left: 0; }
 }
 
 /* ============================================================

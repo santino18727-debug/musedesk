@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <title>MuseDesk</title>
-  <link rel="stylesheet" href="./styles.css?v=38" />
+  <link rel="stylesheet" href="./styles.css?v=39" />
   <!-- Audit A11y — le voile d'ouverture (#boot-veil, z-index 95, background
        OPAQUE) n'est retiré du DOM que par playBootSequence(). Sans scripts il
        reste en place et recouvre INTÉGRALEMENT le <noscript> du body, qui est
@@ -477,55 +477,70 @@
         <textarea id="edit-content" rows="12" required
                   placeholder="Colle ici la grille d'accords…"></textarea>
       </label>
-      <!-- Option « accompagnement batterie » : réglages mémorisés PAR MORCEAU. -->
+      <!-- Option « accompagnement batterie » : réglages mémorisés PAR MORCEAU.
+           Trois groupes dans l'ordre où l'on y pense : à quelle vitesse, avec
+           quel rythme, joué comment. -->
       <fieldset class="drum-settings">
         <legend>Accompagnement batterie</legend>
         <label class="drum-check">
-          <input id="edit-drums-enabled" type="checkbox" />
           <span>Jouer ce morceau avec une batterie</span>
+          <input id="edit-drums-enabled" type="checkbox" />
         </label>
         <div id="edit-drums-fields" class="drum-fields">
-          <div class="drum-bpm">
-            <label>
-              Tempo <small class="hint">(BPM, fixe sur tout le morceau)</small>
-              <input id="edit-bpm" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="ex. 96" />
-            </label>
-            <button type="button" id="edit-tap" class="btn" aria-describedby="edit-tap-hint">Tap</button>
-            <button type="button" id="edit-bpm-half" class="btn mini-x" aria-label="Diviser le tempo par deux" title="Tempo ÷ 2">÷2</button>
-            <button type="button" id="edit-bpm-double" class="btn mini-x" aria-label="Doubler le tempo" title="Tempo × 2">×2</button>
-          </div>
-          <small class="hint" id="edit-tap-hint">Tape le bouton en rythme pour mesurer le tempo. ÷2 / ×2 : si le tempo trouvé est au double ou à la moitié.</small>
-          <small class="hint bpm-source" id="edit-bpm-source" hidden>Tempo fourni par <a href="https://getsongbpm.com" target="_blank" rel="noopener noreferrer">GetSongBPM</a>.</small>
-          <div class="drum-midi">
-            <p id="drum-midi-status" class="hint" aria-live="polite">Partie MIDI : aucune. Rythme généré selon le style.</p>
-            <div class="drum-midi-actions">
-              <button type="button" id="drum-midi-search" class="btn">🔎 Chercher le MIDI</button>
-              <button type="button" id="drum-midi-import" class="btn">📂 Importer un .mid</button>
-              <button type="button" id="drum-midi-remove" class="btn" hidden>Retirer</button>
-              <input type="file" id="drum-midi-file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden />
+          <div class="drum-group" role="group" aria-labelledby="drum-g-tempo">
+            <h3 id="drum-g-tempo" class="drum-title">Tempo</h3>
+            <div class="drum-row">
+              <label class="drum-num">
+                <span>BPM</span>
+                <input id="edit-bpm" type="number" min="40" max="240" step="1" inputmode="numeric" placeholder="96" />
+              </label>
+              <div class="drum-keys">
+                <button type="button" id="edit-tap" class="btn drum-tap" aria-describedby="edit-tap-hint">Tap</button>
+                <button type="button" id="edit-bpm-half" class="btn" aria-label="Diviser le tempo par deux" title="Tempo ÷ 2">÷2</button>
+                <button type="button" id="edit-bpm-double" class="btn" aria-label="Doubler le tempo" title="Tempo × 2">×2</button>
+              </div>
+              <label class="drum-num drum-num-end">
+                <span>Mesures d'intro</span>
+                <input id="edit-intro" type="number" min="0" max="64" step="1" inputmode="numeric" />
+              </label>
             </div>
-            <div id="drum-proc" class="drum-proc" hidden>
-              <progress id="drum-proc-bar" max="100" value="0" aria-labelledby="drum-proc-label"></progress>
-              <span id="drum-proc-label" aria-live="polite"></span>
-              <button type="button" id="drum-proc-cancel" class="btn mini">Annuler</button>
+            <small class="hint" id="edit-tap-hint">Tape sur Tap en rythme pour mesurer le tempo ; ÷2 et ×2 le corrigent s'il est au double ou à la moitié.</small>
+            <small class="hint bpm-source" id="edit-bpm-source" hidden>Tempo fourni par <a href="https://getsongbpm.com" target="_blank" rel="noopener noreferrer">GetSongBPM</a>.</small>
+          </div>
+
+          <div class="drum-group" role="group" aria-labelledby="drum-g-rythme">
+            <h3 id="drum-g-rythme" class="drum-title">Rythme</h3>
+            <div class="drum-row">
+              <label class="drum-style">
+                <span>Style <small class="hint">(sans fichier MIDI)</small></span>
+                <select id="edit-drum-style"></select>
+              </label>
+              <button type="button" id="edit-drum-preview" class="btn" aria-pressed="false">▶ Écouter</button>
+            </div>
+            <div class="drum-midi">
+              <p id="drum-midi-status" class="hint" aria-live="polite">Partie MIDI : aucune. Rythme généré selon le style.</p>
+              <div class="drum-midi-actions">
+                <button type="button" id="drum-midi-search" class="btn"><svg class="drum-ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.7 12.7 17.5 17.5"/></svg>Chercher le MIDI</button>
+                <button type="button" id="drum-midi-import" class="btn"><svg class="drum-ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 3v9.5M6 8.8l4 4 4-4M3.5 13.5V17h13v-3.5"/></svg>Importer un .mid</button>
+                <button type="button" id="drum-midi-remove" class="btn" hidden>Retirer</button>
+                <input type="file" id="drum-midi-file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden />
+              </div>
+              <div id="drum-proc" class="drum-proc" hidden>
+                <progress id="drum-proc-bar" max="100" value="0" aria-labelledby="drum-proc-label"></progress>
+                <span id="drum-proc-label" aria-live="polite"></span>
+                <button type="button" id="drum-proc-cancel" class="btn mini">Annuler</button>
+              </div>
             </div>
           </div>
-          <label>
-            Intro <small class="hint">(mesures de batterie avant le texte)</small>
-            <input id="edit-intro" type="number" min="0" max="64" step="1" inputmode="numeric" />
-          </label>
-          <div class="drum-bpm">
-            <label>
-              Style <small class="hint">(si le morceau n'a pas de fichier MIDI)</small>
-              <select id="edit-drum-style"></select>
+
+          <div class="drum-group" role="group" aria-labelledby="drum-g-jeu">
+            <h3 id="drum-g-jeu" class="drum-title">Jeu</h3>
+            <label class="drum-impro">
+              <span>Improvisation <output id="edit-impro-val" for="edit-impro"></output></span>
+              <input id="edit-impro" class="pslider" type="range" min="0" max="100" step="5" aria-describedby="edit-impro-hint" />
             </label>
-            <button type="button" id="edit-drum-preview" class="btn" aria-pressed="false">▶ Écouter</button>
+            <small class="hint" id="edit-impro-hint">À 0, fidèle au morceau. Plus haut : notes fantômes, roulements, variations.</small>
           </div>
-          <label>
-            Improvisation <output id="edit-impro-val" for="edit-impro"></output>
-            <input id="edit-impro" type="range" min="0" max="100" step="5" aria-describedby="edit-impro-hint" />
-          </label>
-          <small class="hint" id="edit-impro-hint">0 : fidèle au morceau. Plus haut : notes fantômes, roulements, variations.</small>
         </div>
       </fieldset>
       <div class="dialog-actions">
@@ -699,6 +714,6 @@
   <!-- Lib QR (kazuhikoarase/qrcode-generator, MIT) — script CLASSIQUE volontairement
        (pas module) : expose le global `qrcode` attendu par renderPupitreQR. Charger AVANT app.js. -->
   <script src="./vendor/qrcode.min.js"></script>
-  <script type="module" src="./app.js?v=38"></script>
+  <script type="module" src="./app.js?v=39"></script>
 </body>
 </html>
