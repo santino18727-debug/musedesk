@@ -1,20 +1,20 @@
 // app.js — Orchestration complète de MuseDesk
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
-import * as db from './db.js?v=37';
-import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=37';
-import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=37';
-import { LocalFolderProvider } from './fsprovider.js?v=37';
-import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=37';
-import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=37';
-import * as live from './live.js?v=37';
+import * as db from './db.js?v=38';
+import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=38';
+import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=38';
+import { LocalFolderProvider } from './fsprovider.js?v=38';
+import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=38';
+import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=38';
+import * as live from './live.js?v=38';
 import { DRUM_STYLES, normalizeDrums, normalizeBpm, bpmFromTaps, generateBar, pickSample, beatsPerBar, KIT_SAMPLES,
-  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=37';
-import { createDrumPlayer } from './drumplayer.js?v=37';
-import { parseMidi, buildDrumTrack } from './midi.js?v=37';
-import { findMidi } from './midisearch.js?v=37';
-import { fetchSongBpm } from './getsongbpm.js?v=37';
-import { fetchReccoBpm } from './reccobeats.js?v=37';
+  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=38';
+import { createDrumPlayer } from './drumplayer.js?v=38';
+import { parseMidi, buildDrumTrack } from './midi.js?v=38';
+import { findMidi } from './midisearch.js?v=38';
+import { fetchSongBpm } from './getsongbpm.js?v=38';
+import { fetchReccoBpm } from './reccobeats.js?v=38';
 
 // ============================================================
 // ÉTAT APPLICATIF

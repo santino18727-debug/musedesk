@@ -218,14 +218,38 @@ export function detectKey(raw) {
 }
 
 // --- Rendu d'une liste de segments ------------------------------------------
+// Un segment = un accord + tout le texte jusqu'à l'accord suivant. Rendu tel
+// quel (un seul bloc insécable), le retour à la ligne tombait SUR l'accord, donc
+// souvent au milieu d'un mot (« risin | g »), et un long passage sans accord
+// débordait de l'écran. On découpe donc aux espaces, avec deux garde-fous :
+//   - le premier morceau reste au moins aussi long que son accord : sinon
+//     l'accord élargirait le bloc et creuserait un trou dans les paroles ;
+//   - les morceaux d'un même mot coupé par un accord sont réunis dans un .word,
+//     qui passe à la ligne d'un seul tenant.
+function splitAtSpaces(text, minLength) {
+  const parts = [];
+  for (const token of text.match(/\s*\S+\s*|\s+/g) || ['']) {
+    if (parts.length === 1 && parts[0].length < minLength) parts[0] += token;
+    else parts.push(token);
+  }
+  return parts;
+}
+
 function renderSegments(segs, semitones) {
-  return segs
-    .map((s) => {
-      const rawChord = semitones && s.chord ? transposeChord(s.chord, semitones) : s.chord;
-      const chord = `<span class="chord">${rawChord ? esc(rawChord) : ''}</span>`;
-      const lyric = `<span class="lyric">${s.text ? esc(s.text) : ' '}</span>`;
-      return `<span class="unit">${chord}${lyric}</span>`;
-    })
+  const words = [[]]; // blocs regroupés par mot
+  for (const s of segs) {
+    const chord = (semitones && s.chord ? transposeChord(s.chord, semitones) : s.chord) || '';
+    splitAtSpaces(s.text || '', chord.length).forEach((text, i) => {
+      words[words.length - 1].push(
+        `<span class="unit"><span class="chord">${i ? '' : esc(chord)}</span>` +
+        `<span class="lyric">${text ? esc(text) : ' '}</span></span>`,
+      );
+      // Texte vide = accord seul : la coupure reste permise juste après.
+      if (!text || /\s$/.test(text)) words.push([]);
+    });
+  }
+  return words
+    .map((units) => (units.length > 1 ? `<span class="word">${units.join('')}</span>` : units.join('')))
     .join('');
 }
 
