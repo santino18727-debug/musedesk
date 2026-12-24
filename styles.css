@@ -1011,6 +1011,60 @@ body.pupitre-follower #btn-pupitre { opacity: .45; }
 }
 .chord-popup .chord-svg { width: 80px; height: 112px; }
 
+/* ---------- Le Conducteur : plan du morceau + doigtés ----------
+   La moitié droite du Lecteur était vide en paysage. Réservé aux écrans larges :
+   en dessous de 1100px, les paroles ont besoin de toute la place. */
+.reader-body { flex: 1; min-height: 0; display: flex; }
+.reader-body > .content { min-width: 0; }
+.conductor, .opt-conductor { display: none; }
+@media (min-width: 1100px) {
+  #view-reader { --conductor-w: clamp(280px, 26vw, 360px); }
+  .opt-conductor { display: flex; }
+  .with-conductor .conductor {
+    display: flex; flex-direction: column; gap: 22px;
+    flex: 0 0 var(--conductor-w); padding: 24px 22px 20px; overflow: hidden;
+    background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
+    border-left: 1px solid var(--border-strong);
+    box-shadow: inset 14px 0 18px -16px var(--shadow-dark);
+  }
+  /* Les éléments flottants restent centrés sur la grille, pas sur l'écran. */
+  .with-conductor .livebar, .with-conductor .metro-pop { left: calc(50% - var(--conductor-w) / 2); }
+  .with-conductor .livebar { max-width: calc(100vw - var(--conductor-w) - 24px); flex-wrap: wrap; justify-content: center; row-gap: 6px; }
+  .with-conductor .content { padding-right: 40px; }
+  .conductor-chords { flex: 0 1 auto; }
+  /* Les doigtés sont déjà dans la colonne : pas deux fois. */
+  .with-conductor .chord-diagrams-bar, .with-conductor .opt-diagrams { display: none; }
+}
+.conductor-part { display: flex; flex-direction: column; min-height: 0; }
+.conductor-part[hidden] { display: none; }
+#conductor-plan { flex: 0 1 auto; }
+.conductor h2 {
+  font-family: var(--display-xl); font-size: 22px; font-weight: 700;
+  letter-spacing: -.015em; margin-bottom: 10px; color: var(--text);
+}
+.conductor ol { list-style: none; position: relative; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.conductor li button {
+  display: block; width: 100%; min-height: 44px; padding: 8px 14px; text-align: left;
+  font: inherit; color: var(--text-2); background: none; cursor: pointer;
+  border: 0; border-left: 2px solid var(--border-strong);
+  transition: background var(--t-fast), border-color var(--t-fast);
+}
+.conductor li b {
+  display: block; font-family: var(--display); font-size: 13px; font-weight: 700;
+  letter-spacing: .12em; text-transform: uppercase;
+}
+.conductor-seq { display: block; margin-top: 3px; font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--chord); }
+.content.no-chords ~ .conductor .conductor-seq { display: none; }
+.conductor li button:hover { background: var(--bg-3); }
+.conductor li button[aria-current] { border-left: 4px solid var(--accent); padding-left: 12px; background: var(--accent-tint); }
+.conductor li button[aria-current] b { color: var(--accent); }
+.conductor li button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.conductor-diagrams {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px;
+  overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
+}
+body.pupitre-follower .conductor li button { pointer-events: none; }
+
 /* Pagination deux colonnes */
 .page-nav {
   position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%);
@@ -3088,7 +3142,7 @@ body:not(.concert-live) .picker-item.taken {
    ============================================================ */
 @media print {
   body::before, body::after,
-  .toolbar, .livebar, .tap, .panel, .page-nav,
+  .toolbar, .livebar, .tap, .panel, .page-nav, .conductor,
   .metro-pop, .chord-diagrams-bar, .alpha, .follower-banner,
   .sidebar, .set-sidebar { display: none !important; }
   html, body, .view, .content, .set-detail {
@@ -3108,6 +3162,7 @@ body:not(.concert-live) .picker-item.taken {
     -webkit-mask-image: none !important; mask-image: none !important;
   }
   .view { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  .reader-body { display: block !important; }
   #view-library, #view-setlist { display: block !important; }
   .content { padding: 0 !important; }
 }

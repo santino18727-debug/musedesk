@@ -33,6 +33,7 @@ Colle une grille depuis Ultimate Guitar → elle est rangée localement → affi
 - ⌨️ **Raccourcis** : `Espace` scroll · `+/−` police · `Échap` retour
 - 🎵 **Métronome** (Web Audio API) — popover BPM avec −/+1/5, tap tempo, play/stop, 40–240 BPM
 - 🎛 **Diagrammes de guitare** — SVG inline des accords du morceau, se transposent en temps réel
+- 🗺 **Le Conducteur** — sur écran large, plan du morceau (section en cours suivie, saut au toucher) et doigtés à droite de la grille
 - 📋 **Setlists** — ordonnables par drag & drop, concert mode
 - 📴 **PWA** installable, fonctionne hors-ligne (service worker)
 - 📡 **Mode Pupitre** — partage live leader→followers via QR : les autres pupitres suivent ta setlist en temps réel (lecture seule). Relais WebSocket, dégradé propre (mode solo intact si le relais est down).

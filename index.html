@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <title>MuseDesk</title>
-  <link rel="stylesheet" href="./styles.css?v=39" />
+  <link rel="stylesheet" href="./styles.css?v=40" />
   <!-- Audit A11y — le voile d'ouverture (#boot-veil, z-index 95, background
        OPAQUE) n'est retiré du DOM que par playBootSequence(). Sans scripts il
        reste en place et recouvre INTÉGRALEMENT le <noscript> du body, qui est
@@ -300,10 +300,24 @@
          lang="en" sur la zone de contenu pour que la synthèse vocale et
          l'hyphénation traitent les paroles comme de l'anglais. Approche
          pragmatique (pas de champ lang par morceau) suffisante ici. -->
-    <div id="reader-content" class="content" role="region" aria-label="Grille" lang="en">
-      <div class="tap l" title="Page précédente (←)">‹</div>
-      <div class="tap r" title="Page suivante (→)">›</div>
-      <!-- Rendu HTML par parser.js -->
+    <div class="reader-body">
+      <div id="reader-content" class="content" role="region" aria-label="Grille" lang="en">
+        <div class="tap l" title="Page précédente (←)">‹</div>
+        <div class="tap r" title="Page suivante (→)">›</div>
+        <!-- Rendu HTML par parser.js -->
+      </div>
+      <!-- « Le Conducteur » : plan du morceau + doigtés, rempli par renderConductor().
+           Affiché seulement sur écran large, une colonne (cf. styles.css). -->
+      <aside id="conductor" class="conductor" aria-label="Plan du morceau et accords">
+        <div class="conductor-part" id="conductor-plan">
+          <h2>Plan du morceau</h2>
+          <ol id="conductor-sections"></ol>
+        </div>
+        <div class="conductor-part conductor-chords" id="conductor-chords">
+          <h2>Accords</h2>
+          <div id="conductor-diagrams" class="conductor-diagrams"></div>
+        </div>
+      </aside>
     </div>
 
     <!-- Panneau Transpose / Affichage (masqué par défaut) -->
@@ -338,9 +352,13 @@
         <span>Afficher les accords</span>
         <span class="box on" id="toggle-chords" aria-pressed="true">✓</span>
       </div>
-      <div class="opt">
+      <div class="opt opt-diagrams">
         <span>Diagrammes guitare</span>
         <span class="box" id="toggle-diagrams" aria-pressed="false"></span>
+      </div>
+      <div class="opt opt-conductor">
+        <span>Plan du morceau</span>
+        <span class="box on" id="toggle-conductor" aria-pressed="true">✓</span>
       </div>
       <div class="opt">
         <span>Vitesse scroll</span>
@@ -714,6 +732,6 @@
   <!-- Lib QR (kazuhikoarase/qrcode-generator, MIT) — script CLASSIQUE volontairement
        (pas module) : expose le global `qrcode` attendu par renderPupitreQR. Charger AVANT app.js. -->
   <script src="./vendor/qrcode.min.js"></script>
-  <script type="module" src="./app.js?v=39"></script>
+  <script type="module" src="./app.js?v=40"></script>
 </body>
 </html>
