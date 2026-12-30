@@ -5,7 +5,7 @@
 // Le token OAuth est gardé EN MÉMOIRE uniquement — jamais persisté en localStorage.
 // ---------------------------------------------------------------------------
 
-import { exportAll, importAll, getAllSetlists, exportAllSetlists, importSetlists } from './db.js?v=46';
+import { exportAll, importAll, exportAllSetlists, importSetlists, readRecord, clearDemosFor } from './db.js?v=46';
 
 // ============================================================
 // CONTRAT PROVIDER
@@ -53,8 +53,9 @@ async function _syncNowImpl() {
 
   // --- PULL ---
   const remote = await _provider.pull();
-  const remoteSongs    = remote?.songs    || [];
-  const remoteSetlists = remote?.setlists || [];
+  const remoteSongs    = readable(remote?.songs, 'song');
+  const remoteSetlists = readable(remote?.setlists, 'setlist');
+  await clearDemosFor(remoteSongs, remoteSetlists); // appareil neuf : ses exemples cèdent la place
 
   // Merge songs : last-write-wins basé sur updatedAt
   if (remoteSongs.length) {
@@ -114,6 +115,18 @@ async function _syncNowImpl() {
     pulled: remoteSongs.length,
     pushed: localSongs.length,
   };
+}
+
+// Ce qui vient d'un fichier passe par le même filtre qu'une restauration : un titre en
+// nombre, écrit tel quel, empêchait l'application de démarrer. Un identifiant en double
+// garde sa version la plus récente.
+export function readable(list, type) {
+  const byId = new Map();
+  for (const raw of Array.isArray(list) ? list : []) {
+    const record = readRecord(raw, type);
+    if (record && !(byId.get(record.id)?.updatedAt >= record.updatedAt)) byId.set(record.id, record);
+  }
+  return [...byId.values()];
 }
 
 // S3 : deux copies sont les mêmes si elles portent les mêmes éléments aux mêmes dates.
@@ -245,6 +258,8 @@ export class GoogleDriveProvider extends SyncProvider {
       this._token = null;
       throw new Error('la connexion à Google a expiré. Reconnecte-toi.');
     }
+    // Une lecture ratée ne doit pas passer pour un Drive vide : la copie l'écraserait.
+    if (!res.ok) throw new Error(`Google n'a pas répondu (erreur ${res.status}). Réessaie plus tard.`);
     return res;
   }
 

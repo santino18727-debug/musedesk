@@ -277,6 +277,36 @@ export function hasOnlyDemos(songs, setlists, metaKeys = []) {
   return [...songs, ...setlists].every((r) => r.deleted || untouched(r));
 }
 
+// Efface les exemples d'un appareil neuf que la copie n'apporte pas, puis appelle next.
+// Chacun laisse une trace de suppression, comme deleteSong : sans elle, la copie
+// automatique le ramènerait dans l'instant.
+function clearDemos(stores, songs, setlists, now, next = () => {}) {
+  const alive = (list) => new Set(list.filter((r) => !r.deleted).map((r) => r.id));
+  const erase = (store, locals, brought) => locals
+    .filter((r) => r.demo && !brought.has(r.id))
+    .forEach(({ id }) => store.put({ id, deleted: true, deletedAt: now, updatedAt: now }));
+  let localSongs = [], metaKeys = [];
+  stores[STORE_META].getAllKeys().onsuccess = (e) => { metaKeys = e.target.result; };
+  stores[STORE].getAll().onsuccess = (e) => { localSongs = e.target.result; };
+  stores[STORE_SL].getAll().onsuccess = (e) => {
+    const localSetlists = e.target.result;
+    const brought = alive(songs);
+    if (brought.size && hasOnlyDemos(localSongs, localSetlists, metaKeys)) {
+      erase(stores[STORE], localSongs, brought);
+      erase(stores[STORE_SL], localSetlists, alive(setlists));
+    }
+    next();
+  };
+}
+
+// La même règle pour la synchro, avant de fusionner ce qu'elle vient de lire.
+export function clearDemosFor(songs, setlists) {
+  return tx([STORE, STORE_SL, STORE_META], 'readwrite', (stores) => {
+    clearDemos(stores, songs, setlists, new Date().toISOString());
+    return { value: undefined };
+  });
+}
+
 // Fusionne une copie dans la base, en une seule transaction : tout passe ou rien.
 // Rend le nombre d'éléments (hors suppressions) écrits et gardés, par type, et le
 // nombre d'enregistrements illisibles laissés de côté.
@@ -305,24 +335,7 @@ export function restoreBackup({ songs, setlists }) {
         };
       }
     };
-    // Un exemple que la copie n'apporte pas laisse une trace de suppression, comme
-    // deleteSong : sans elle, la copie automatique le ramènerait dans l'instant.
-    const clearDemos = (store, locals, incoming) => {
-      const brought = new Set(incoming.map((r) => r.id));
-      for (const { id } of locals.filter((r) => r.demo)) {
-        if (brought.has(id)) store.delete(id);
-        else store.put({ id, deleted: true, deletedAt: now, updatedAt: now });
-      }
-    };
-    let localSongs = [], metaKeys = [];
-    stores[STORE_META].getAllKeys().onsuccess = (e) => { metaKeys = e.target.result; };
-    stores[STORE].getAll().onsuccess = (e) => { localSongs = e.target.result; };
-    stores[STORE_SL].getAll().onsuccess = (e) => {
-      const localSetlists = e.target.result;
-      if (newSongs.some((s) => !s.deleted) && hasOnlyDemos(localSongs, localSetlists, metaKeys)) {
-        clearDemos(stores[STORE], localSongs, newSongs);
-        clearDemos(stores[STORE_SL], localSetlists, newSetlists);
-      }
+    clearDemos(stores, newSongs, newSetlists, now, () => {
       // Les réponses d'une transaction arrivent dans l'ordre des demandes : tous les
       // morceaux sont tranchés avant la première setlist.
       merge(stores[STORE], newSongs, result.value.songs, (local, incoming) => {
@@ -331,7 +344,7 @@ export function restoreBackup({ songs, setlists }) {
       });
       merge(stores[STORE_SL], newSetlists, result.value.setlists, (local, incoming) =>
         pickRestored(local, incoming, now) || putBackSongs(local, incoming, revived, now));
-    };
+    });
     return result;
   });
 }

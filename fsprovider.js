@@ -13,7 +13,7 @@
 // ⚠️ Support : Chromium desktop (Chrome, Edge). Pas Firefox/Safari, pas iOS.
 // -----------------------------------------------------------------------------
 
-import { SyncProvider } from './sync.js?v=46';
+import { SyncProvider, readable } from './sync.js?v=46';
 import { getMeta, setMeta, delMeta } from './db.js?v=46';
 
 const HANDLE_KEY = 'fsFileHandle';
@@ -96,14 +96,14 @@ export class LocalFolderProvider extends SyncProvider {
     if (!text.trim()) return { songs: [], setlists: [] }; // fichier vide = cas légitime (nouveau lien)
     let data = null;
     try { data = JSON.parse(text); } catch (_) { /* dit juste dessous */ }
-    // Fichier abîmé ou étranger : ne PAS l'écraser en repartant de zéro.
-    if (!Array.isArray(data?.songs) && !Array.isArray(data?.setlists)) {
+    // Fichier abîmé ou étranger : ne PAS l'écraser en repartant de zéro. MuseDesk écrit
+    // toujours les deux listes ; un autre logiciel peut avoir une clé « songs ».
+    const lists = [data?.songs, data?.setlists];
+    if (!lists.every(Array.isArray)
+      || (lists.flat().length && !readable(data.songs, 'song').length && !readable(data.setlists, 'setlist').length)) {
       throw new Error("ce fichier n'est pas une copie de MuseDesk, ou il est abîmé. Choisis-en un autre.");
     }
-    return {
-      songs:    Array.isArray(data.songs)    ? data.songs    : [],
-      setlists: Array.isArray(data.setlists) ? data.setlists : [],
-    };
+    return { songs: data.songs, setlists: data.setlists };
   }
 
   // --- Écriture du fichier ---

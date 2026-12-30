@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sameCopy } from './sync.js';
+import { sameCopy, readable } from './sync.js';
 
 const at = (id, updatedAt) => ({ id, updatedAt });
 const EMPTY = { songs: [], setlists: [] };
@@ -19,4 +19,19 @@ test('une date, une suppression ou une setlist de difference, et la copie repart
   assert.equal(sameCopy({ ...HERE, songs: [at('a', '2026-12-10'), at('b', '2026-12-01')] }, HERE), false);
   assert.equal(sameCopy({ ...HERE, songs: [HERE.songs[0]] }, HERE), false);
   assert.equal(sameCopy({ ...HERE, setlists: [] }, HERE), false);
+});
+
+test('ce qui vient d un fichier est remis aux types attendus, les illisibles ecartes', () => {
+  const [song, ...others] = readable([{ id: 'a', title: 2112, tags: 'rock' }, null, { title: 'sans id' }], 'song');
+  assert.equal(song.title, '2112');
+  assert.deepEqual(song.tags, []);
+  assert.equal(others.length, 0);
+  assert.deepEqual(readable(undefined, 'setlist'), []);
+});
+
+test('un identifiant en double garde sa version la plus recente, dans les deux ordres', () => {
+  const old = { id: 'a', title: 'Ancienne', updatedAt: '2026-12-01' };
+  const recent = { id: 'a', title: 'Recente', updatedAt: '2026-12-20' };
+  assert.deepEqual(readable([recent, old], 'song').map((s) => s.title), ['Recente']);
+  assert.deepEqual(readable([old, recent], 'song').map((s) => s.title), ['Recente']);
 });

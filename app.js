@@ -2703,34 +2703,46 @@ function composePreview({ typing = false } = {}) {
   const fifth = fifthOf(key);
   if (fifth === null) delete plate.dataset.fifth; else plate.dataset.fifth = fifth;
   _sheetStarts = empty ? [] : sourceLines(raw);
-  if (typing) showTypedLine(); else followSheet();
+  // Une annulation laisse le passage rétabli sélectionné : la page suit alors la grille.
+  const { selectionStart, selectionEnd } = $('#imp-content');
+  if (typing && selectionStart === selectionEnd) showTypedLine(); else followSheet();
 }
 
 // --- La page suit la grille, ligne à ligne : une ligne d'accords et ses paroles n'en
 // font qu'une sur la page, les deux volets n'ont donc jamais les mêmes proportions.
 let _sheetStarts = [];  // ligne de la grille où commence chaque bloc de la page
 let _composing = 0;     // composition en attente pendant la frappe
+let _sheetTop = 0;      // défilement de la grille déjà suivi
 
-// Hauteur, dans la page, d'une ligne de la grille (fractions comprises).
+// Hauteur, dans la page, d'une ligne de la grille (fractions comprises), et longueur de
+// la plus longue ligne du bloc.
 function pageYOf(line) {
   const page = $('#imp-page');
   const next = _sheetStarts.findIndex((start) => start > line);
   const i = (next === -1 ? _sheetStarts.length : next) - 1;
   const block = page.children[i];
-  if (!block) return { top: 0, bottom: 0, at: 0 };
+  if (!block) return { top: 0, bottom: 0, at: 0, wide: 1 };
   const box = block.getBoundingClientRect();
   const top = box.top - page.getBoundingClientRect().top - page.clientTop + page.scrollTop;
-  const span = (next === -1 ? $('#imp-content').value.split('\n').length : _sheetStarts[next]) - _sheetStarts[i];
-  return { top, bottom: top + box.height, at: top + box.height * Math.min(1, (line - _sheetStarts[i]) / span) };
+  const rows = $('#imp-content').value.split('\n').slice(_sheetStarts[i], next === -1 ? undefined : _sheetStarts[next]);
+  return { top, bottom: top + box.height, at: top + box.height * Math.min(1, (line - _sheetStarts[i]) / rows.length),
+    wide: Math.max(1, ...rows.map((row) => row.length)) };
 }
 
 // Pendant la frappe : la ligne où l'on écrit reste sous les yeux.
 function showTypedLine() {
   const sheet = $('#imp-content'), page = $('#imp-page');
-  const { top, bottom } = pageYOf(sheet.value.slice(0, sheet.selectionStart).split('\n').length - 1);
-  const air = 24;
+  const before = sheet.value.slice(0, sheet.selectionEnd).split('\n');
+  let { top, bottom, wide } = pageYOf(before.length - 1);
+  const air = 24, room = page.clientHeight - 2 * air;
+  if (bottom - top > room) { // ligne repliée, plus haute que le volet : la rangée du curseur
+    const at = top + (bottom - top) * before.at(-1).length / wide;
+    top = Math.max(top, Math.min(at - room / 2, bottom - room));
+    bottom = top + room;
+  }
   if (top - air < page.scrollTop) page.scrollTop = top - air;
   else if (bottom + air > page.scrollTop + page.clientHeight) page.scrollTop = bottom + air - page.clientHeight;
+  _sheetTop = sheet.scrollTop; // son événement de défilement peut arriver après nous
 }
 
 // Au défilement : le repère glisse du haut du volet (début de la grille) à son bas (fin),
@@ -3839,13 +3851,12 @@ function bindAllEvents() {
   $('#imp-pdf-input').addEventListener('change', handlePdfPick);
   $('#imp-content').addEventListener('input', () => {
     clearTimeout(_composing);
-    _composing = setTimeout(() => { composePreview({ typing: true }); _composing = 0; }, 60);
+    _composing = setTimeout(() => { _composing = 0; composePreview({ typing: true }); }, 60);
   });
   // Une ligne longue fait aussi défiler la grille de côté : la page n'a pas à bouger.
-  let sheetTop = 0;
   $('#imp-content').addEventListener('scroll', (e) => {
-    if (e.target.scrollTop === sheetTop) return;
-    sheetTop = e.target.scrollTop;
+    if (e.target.scrollTop === _sheetTop) return;
+    _sheetTop = e.target.scrollTop;
     followSheet();
   }, { passive: true });
 
