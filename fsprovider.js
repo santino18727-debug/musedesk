@@ -97,9 +97,9 @@ export class LocalFolderProvider extends SyncProvider {
     let data = null;
     try { data = JSON.parse(text); } catch (_) { /* dit juste dessous */ }
     // Fichier abîmé ou étranger : ne PAS l'écraser en repartant de zéro. MuseDesk écrit
-    // toujours les deux listes ; un autre logiciel peut avoir une clé « songs ».
+    // toujours sa date et les deux listes ; un autre logiciel peut avoir une clé « songs ».
     const lists = [data?.songs, data?.setlists];
-    if (!lists.every(Array.isArray)
+    if (typeof data?.exportedAt !== 'string' || !lists.every(Array.isArray)
       || (lists.flat().length && !readable(data.songs, 'song').length && !readable(data.setlists, 'setlist').length)) {
       throw new Error("ce fichier n'est pas une copie de MuseDesk, ou il est abîmé. Choisis-en un autre.");
     }

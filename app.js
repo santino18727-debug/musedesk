@@ -3749,20 +3749,22 @@ async function initSyncProviders() {
 }
 
 // Synchro immédiate (silencieuse) + rafraîchit la vue visible.
+// Relit la base et rafraîchit la vue affichée, sans perturber le Lecteur. Après un échec
+// aussi : ce que la copie a lu est déjà enregistré quand son écriture échoue.
+async function reloadAfterSync() {
+  state.songs    = await db.getAllSongs();
+  state.setlists = await db.getAllSetlists();
+  if (!viewSetlist.hidden) { renderSetlistSidebar(); renderSetlistDetail({ animate: false }); }
+  else if (!viewLibrary.hidden) renderLibrary({ animate: false });
+}
+
 async function autoSyncNow() {
   if (!isSyncEnabled()) return null;
   try {
     const provider = getProvider();
     if (provider?.isAuthenticated && !(await provider.isAuthenticated())) return null;
-    const res = await syncNow();
-    if (res && res.ok) {
-      state.songs    = await db.getAllSongs();
-      state.setlists = await db.getAllSetlists();
-      markSyncOk(); // après la relecture : les Réglages comptent les morceaux reçus
-      // Ne pas perturber le lecteur ; rafraîchir seulement la vue affichée.
-      if (!viewSetlist.hidden) { renderSetlistSidebar(); renderSetlistDetail({ animate: false }); }
-      else if (!viewLibrary.hidden) { renderLibrary({ animate: false }); }
-    }
+    const res = await syncNow().finally(reloadAfterSync);
+    if (res?.ok) markSyncOk(); // après la relecture : les Réglages comptent les morceaux reçus
     return res;
   } catch (e) {
     // P7 — plus de silence total : on mémorise l'échec pour l'exposer dans Réglages
@@ -4401,12 +4403,9 @@ function bindAllEvents() {
     setDialogStatus('#settings-sync-result', '');
 
     try {
-      const res = await syncNow();
+      const res = await syncNow().finally(reloadAfterSync);
       if (res.skipped) throw new Error('la connexion à Google a expiré. Reconnecte-toi.');
-      state.songs    = await db.getAllSongs();
-      state.setlists = await db.getAllSetlists();
       markSyncOk();
-      renderLibrary({ animate: false });
       setDialogStatus('#settings-sync-result', `Synchronisé : ${countOf(res.pulled, 'élément reçu', 'éléments reçus')}, ${countOf(res.pushed, 'envoyé')}.`, 'ok');
     } catch (err) {
       markSyncError(err); // les Réglages le disent, et proposent de se reconnecter
