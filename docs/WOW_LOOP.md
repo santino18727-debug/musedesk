@@ -437,9 +437,16 @@ lit d'un coup d'œil. `?v=47` / `CACHE musedesk-v53`.
 **Réparé en chemin**
 - Le suiveur restait sur l'ancien morceau quand le meneur en ouvrait un hors programme, ou le retouchait
   (`needsSnapshot`). Il restait aussi sur la première page en deux colonnes (`readerProgress`).
+- En deux colonnes, le morceau suivant s'ouvrait à la page où finissait le précédent, souvent sa
+  dernière. Les pages suivies se calent sur une ligne de la grille (`firstLineOfPage`) : un téléphone
+  et une tablette n'ont pas le même nombre de pages.
+- Un capo réglé, un ordre changé ou un morceau retiré pendant la session arrivent aux pupitres
+  (`programmeKey`). Un programme de plus de 256 Ko, que le relais refuse, part en plusieurs fois
+  (`fitSnapshot`).
 - La grille du suiveur se redessinait à chaque cran de défilement.
 - Régler le tempo puis passer au morceau suivant dans la seconde perdait le réglage (`flushBpm`).
-- Entre 900 et 1100 px, le Lecteur n'avait plus de titre : ses boutons lui prenaient toute la place.
+- Entre 900 et 1100 px, et en portrait pendant un concert, le Lecteur n'avait plus de titre : ses
+  boutons lui prenaient toute la place. Ils ont leur ligne, et la grille ne saute plus avec eux.
 
 **Retiré** : les émojis de la fenêtre et du bouton, l'image floue du code, le champ du lien toujours
 visible, les pastilles `.drive-status`.

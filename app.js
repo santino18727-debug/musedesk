@@ -429,9 +429,10 @@ const STANDS_MAX = 8; // deux rangées ; au-delà, la dernière case dit combien
 function showPupitreState() {
   const [head, note] = pupitreWords();
   const cut = isPupitreCut();
-  $('#pupitre-status').textContent = head;
+  // Réécrire le même texte le ferait relire à chaque pupitre qui arrive.
+  if ($('#pupitre-status').textContent !== head) $('#pupitre-status').textContent = head;
   $('#pupitre-status').classList.toggle('cut', cut);
-  $('#pupitre-note').textContent = note;
+  if ($('#pupitre-note').textContent !== note) $('#pupitre-note').textContent = note;
   // Une petite case par pupitre, allumée ; la suivante attend, en pointillés.
   const n = pupitre.joinUrl ? pupitre.peers : 0;
   const box = $('#pupitre-stands');
@@ -441,10 +442,16 @@ function showPupitreState() {
     + (n > STANDS_MAX ? `<span class="stand on">+${n - lit}</span>` : n < STANDS_MAX ? `<span class="stand">${picto('stand')}</span>` : '');
   box.dataset.lit = lit;
   box.classList.toggle('cut', cut);
-  // Chaque bouton n'est là que s'il peut servir.
-  $('#pupitre-copy').hidden = !pupitre.joinUrl || pupitre.refused;
-  $('#pupitre-end').hidden = !pupitre.joinUrl;
-  $('#pupitre-retry').hidden = !cut || (pupitre.joinUrl && !pupitre.refused); // coupée, elle revient seule
+  // Chaque bouton n'est là que s'il peut servir. Celui qui s'efface rend son foyer.
+  const gone = {
+    '#pupitre-copy': !pupitre.joinUrl || pupitre.refused,
+    '#pupitre-end': !pupitre.active, // aussi pendant l'attente : sinon la session s'ouvre toute seule
+    '#pupitre-retry': !cut || (!!pupitre.joinUrl && !pupitre.refused), // coupée, elle revient seule
+  };
+  for (const [id, hide] of Object.entries(gone)) {
+    if (hide && $(id) === document.activeElement) $('#pupitre-close').focus();
+    $(id).hidden = hide;
+  }
 }
 function updatePupitrePeers(n) {
   const prev = pupitre.peers;
@@ -488,6 +495,7 @@ async function ensurePupitreSession() {
   pupitre.active = true;
   pupitre.role = 'leader';
   pupitre.joinUrl = null;
+  pupitre.shared = null; // nouvelle session : rien de ce que l'ancienne a reçu ne compte
   pupitre.refused = false;
   pupitre.peers = 0;
   updatePupitreStatus('connecting');
@@ -536,7 +544,12 @@ function showPupitreLink() {
   const box = $('#pupitre-qr');
   box.classList.toggle('wait', !url);
   if (url) renderPupitreQR(url);
-  else { box.innerHTML = picto('stand'); delete box.dataset.url; }
+  else {
+    box.innerHTML = picto('stand');
+    delete box.dataset.url;
+    box.removeAttribute('role'); // rien à scanner : ne pas annoncer de code
+    box.removeAttribute('aria-label');
+  }
   showPupitreState();
 }
 
@@ -572,6 +585,8 @@ function renderPupitreQR(url) {
         if (x > from) d += `M${from} ${y}h${x - from}v1h${from - x}z`;
       }
     }
+    box.setAttribute('role', 'img');
+    box.setAttribute('aria-label', 'Code à scanner pour suivre ce pupitre');
     // Quatre modules de marge : la norme, sans laquelle certains appareils ne lisent pas.
     box.innerHTML = `<svg viewBox="-4 -4 ${n + 8} ${n + 8}" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
   } catch (e) {
@@ -1268,6 +1283,7 @@ async function openReader(songId, opts = {}) {
   }
 
   renderSong();
+  $('#reader-content').scrollTo(0, 0); // avant le premier envoi aux pupitres
   applyFontSize();
   syncLiveBar();
   syncTransposePanel();
@@ -1299,11 +1315,11 @@ async function openReader(songId, opts = {}) {
     // est posée avant la capture "après" de la View Transition, condition pour
     // que le geste soit rendu dans le nouveau calque et pas après coup.
     markSheetFresh();
+    // Retour au début, sur les deux axes : en deux colonnes, les pages tournent à
+    // l'horizontale. Ici, parce que caché, le Lecteur garde son ancien défilement.
+    $('#reader-content').scrollTo(0, 0);
+    pushLiveStateNow();
   });
-
-  // Retour en haut
-  $('#reader-content').scrollTop = 0;
-  pushLiveStateNow();
 }
 
 // --- Mode Pupitre : émission de l'état (leader) ---------------------------
@@ -1315,6 +1331,7 @@ function currentLiveState() {
     semitones: state.semitones,
     capo: state.capo,
     scrollPct: rc ? readerProgress(rc) : 0,
+    first: rc ? firstLineOfPage(rc) : -1,
     twocol: state.twoCol,
     font: state.fontSize,
   };
@@ -1324,6 +1341,29 @@ function currentLiveState() {
 function readerProgress(rc) {
   const max = state.twoCol ? rc.scrollWidth - rc.clientWidth : rc.scrollHeight - rc.clientHeight;
   return max > 0 ? Math.min(1, (state.twoCol ? rc.scrollLeft : rc.scrollTop) / max) : 0;
+}
+// En deux colonnes, le nombre de pages change d'un écran à l'autre ; les lignes de la grille,
+// non. On désigne donc la première de la page, et chaque pupitre ouvre la sienne.
+const gridLines = (rc) => [...rc.querySelectorAll('.section, .line')];
+function lineLeft(rc, el) {
+  const box = el.getClientRects()[0]; // absente si la ligne est masquée
+  return box ? box.left - rc.getBoundingClientRect().left + rc.scrollLeft : NaN;
+}
+function firstLineOfPage(rc) {
+  if (!state.twoCol || !rc.clientWidth) return -1;
+  const stride = colPageStride(rc);
+  const left = Math.min(Math.round(rc.scrollLeft / stride) * stride, rc.scrollWidth - rc.clientWidth);
+  return gridLines(rc).findIndex((el) => lineLeft(rc, el) >= left);
+}
+function showLinePage(rc, { first, scrollPct }) {
+  const stride = colPageStride(rc);
+  const line = Number.isInteger(first) && gridLines(rc)[first];
+  const x = line ? lineLeft(rc, line) : NaN;
+  const { columnCount, paddingLeft } = getComputedStyle(rc);
+  const col = stride / (Number(columnCount) || 1);
+  rc.scrollLeft = Number.isNaN(x)
+    ? Math.round(scrollPct * (rc.scrollWidth - rc.clientWidth) / stride) * stride
+    : Math.round((x - parseFloat(paddingLeft)) / col) * col;
 }
 function pushLiveStateNow() {
   if (!(pupitre.active && pupitre.role === 'leader')) return;
@@ -1337,21 +1377,57 @@ function pushLiveStateNow() {
   });
 }
 // Le morceau à l'écran a-t-il quitté ce que les pupitres ont reçu ? Pris hors de la setlist,
-// retouché depuis, ou dans un autre concert : sans nouvel envoi, ils restaient sur l'ancien.
+// retouché depuis, dans un autre concert, ou dans un programme remanié : sans nouvel envoi,
+// ils restaient sur l'ancien, et « Ensuite » annonçait le mauvais morceau ou le mauvais capo.
 const songChanged = (sent) => sent?.content !== state.current.content || sent?.title !== state.current.title;
 function needsSnapshot() {
   const { shared } = pupitre;
-  if (!shared || !state.current) return false;
+  if (!state.current) return false;
+  if (!shared) return true; // session établie Lecteur fermé : rien n'est encore parti
   if (songChanged(shared.songs[state.current.id])) return true;
   const sl = state.concertMode && state.setlists.find((s) => s.id === state.currentSetlistId);
-  return !!sl && sl.id !== shared.setlist.id && playableIds(sl).includes(state.current.id);
+  const ids = sl ? playableIds(sl) : [];
+  const at = ids.indexOf(state.current.id);
+  if (at < 0) return false;
+  if (sl.id !== shared.setlist.id || programmeKey(sl) !== programmeKey(shared.plan)) return true;
+  // Programme envoyé en partie : la suite part avant de manquer.
+  return shared.from && shared.from !== state.current.id && at + 1 < ids.length && !shared.songs[ids[at + 1]];
+}
+// Ordre et réglages d'un programme. Ceux du morceau affiché voyagent déjà avec l'état : les
+// compter renverrait tout le programme à chaque appui sur ±½.
+function programmeKey(sl) {
+  return JSON.stringify(playableIds(sl).map((id) => {
+    const { semitones = 0, capo = 0 } = (id !== state.current.id && sl.overrides?.[id]) || {};
+    return [id, semitones, capo];
+  }));
+}
+const SNAPSHOT_MAX = 250_000; // au-delà de 256 Ko, le relais ferme la session pour de bon
+const jsonSize = (o) => new Blob([JSON.stringify(o)]).size;
+// Programme trop gros : l'ordre entier, mais les grilles à partir du morceau affiché, tant
+// qu'il y a la place.
+function fitSnapshot(snap) {
+  if (jsonSize(snap) <= SNAPSHOT_MAX) return snap;
+  const { setlist } = snap;
+  const at = setlist.songIds.indexOf(state.current.id);
+  const songs = {};
+  let room = SNAPSHOT_MAX - jsonSize({ setlist, songs });
+  for (const id of [...setlist.songIds.slice(at), ...setlist.songIds.slice(0, at).reverse()]) {
+    if (!snap.songs[id]) continue;
+    room -= jsonSize({ [id]: snap.songs[id] });
+    if (room < 0) break;
+    songs[id] = snap.songs[id];
+  }
+  return { setlist, songs, from: state.current.id };
 }
 async function shareSnapshot() {
-  const snap = await buildCurrentSnapshot();
+  let snap = await buildCurrentSnapshot();
   if (!snap || pupitre.role !== 'leader') return;
   // Le contenu affiché fait foi : la base peut n'avoir pas encore la dernière retouche.
   if (state.current && snap.songs[state.current.id]) snap.songs[state.current.id] = state.current;
-  pupitre.shared = snap;
+  snap = fitSnapshot(snap);
+  // Le programme tel que la mémoire le connaît : c'est elle que needsSnapshot relit.
+  const { songIds, overrides } = state.setlists.find((s) => s.id === snap.setlist.id) || snap.setlist;
+  pupitre.shared = { ...snap, plan: structuredClone({ songIds, overrides }) };
   live.pushSnapshot(snap);
   showPupitreState();
 }
@@ -1399,13 +1475,8 @@ async function applyRemoteState(s) {
     }
     // 3. Scroll en dernier, sur la hauteur finale
     if (rc && typeof s.scrollPct === 'number') {
-      if (state.twoCol) {
-        // La taille du texte est propre à chaque pupitre, donc le nombre de pages aussi.
-        const stride = colPageStride(rc);
-        rc.scrollLeft = Math.round(s.scrollPct * (rc.scrollWidth - rc.clientWidth) / stride) * stride;
-      } else {
-        rc.scrollTop = s.scrollPct * (rc.scrollHeight - rc.clientHeight);
-      }
+      if (state.twoCol) showLinePage(rc, s);
+      else rc.scrollTop = s.scrollPct * (rc.scrollHeight - rc.clientHeight);
     }
   } finally {
     pupitre.applyingRemote = false;
@@ -1687,6 +1758,7 @@ async function persistSetlistOverride() {
   await db.updateSetlist(sl);
   const cached = state.setlists.find((s) => s.id === setlistId);
   if (cached) cached.overrides = sl.overrides; // cache mémoire cohérent (badges au retour)
+  pushLiveStateNow(); // le morceau a pu changer pendant l'écriture
   scheduleAutoSync();
 }
 
@@ -2979,7 +3051,7 @@ let _bpmSave = null; // { id, bpm, timer } : le tempo réglé, en attente d'écr
 function setMetroBPM(bpm) {
   metro.bpm = Math.max(40, Math.min(240, bpm));
   updateMetroUI();
-  if (!state.current || state.current.bpm === metro.bpm) return;
+  if (isFollower() || !state.current || state.current.bpm === metro.bpm) return;
   // Persiste le tempo sur le morceau ouvert, une fois le réglage posé (débounce). Si un
   // autre morceau attend encore l'écriture du sien, elle part tout de suite : le régler
   // puis passer au suivant dans la même seconde perdait le premier.
@@ -3281,6 +3353,7 @@ function updateAccompUI() {
   if (intro) intro.hidden = !accomp.active;
   const val = $('#lb-intro-val');
   if (val) val.textContent = `${accomp.intro} mes.`;
+  placeMetroPop(); // la barre vient de changer de taille : la bulle reste sur le tempo
 }
 
 // « Le chanteur entre ici » : mesures écoulées arrondies → nouvelle intro,
