@@ -369,8 +369,10 @@ d'un recueil. `?v=45` / `CACHE musedesk-v51`.
   chercher N. Rangé par artiste, l'artiste passe devant. L'Index s'imprime : c'est la liste du répertoire.
 - **Alphabet** : les lettres se partagent la hauteur (13 px au lieu de 10), suivent l'artiste quand il
   range la liste, et s'effacent quand elle suit les dates. « 'Round Midnight » est à R, « Œuvre » à O.
-- **Récents** : du dernier ouvert au plus ancien, et non plus de A à Z.
+- **Récents** : du dernier ouvert au plus ancien, et non plus de A à Z. La liste se remet à jour en
+  sortant du Lecteur, pas au toucher suivant.
 - **Tags** : tous, les plus fournis d'abord. Un tag nommé « recent » ne se prend plus pour le filtre.
+  Retoucher un tag le retire et garde la tonalité.
 - **La lyre** revient dans le logo ; étoiles, horloge et loupe sont des traits, plus des caractères
   dépendants de la police de l'appareil.
 

@@ -217,7 +217,7 @@
       <!-- Harden (critique P0) — PAS de data-filter ici : « setlists » est une
            DESTINATION, pas un filtre de la bibliothèque. Tant qu'il en portait
            un, le handler générique .nav-item[data-filter] posait
-           state.filter='setlists', et getFilteredSongs() re-naviguait vers
+           state.filter='setlists', et le rendu de la grille re-naviguait vers
            cette vue à CHAQUE rendu de bibliothèque — y compris ceux déclenchés
            par la recherche, un favori, ou l'autosync toutes les 3 min. Son
            handler dédié (app.js) suffit à ouvrir la vue. -->

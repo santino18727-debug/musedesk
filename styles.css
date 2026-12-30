@@ -81,16 +81,14 @@
 
   /* Ombres — teintées indigo-encre (matière froide) plutôt que brun-carton */
   --sh-1: 0 1px 0 rgba(233,228,210,.03), 0 1px 2px rgba(3,3,9,.45);
-  --sh-2: 0 2px 4px rgba(3,3,9,.4), 0 10px 24px rgba(3,3,9,.42);
   --sh-3: 0 22px 60px rgba(3,3,9,.6), 0 3px 10px rgba(3,3,9,.45);
-  /* Craft fix (gate, priorité 1) — équivalents filter: drop-shadow() de
-     --sh-1/--sh-2 : un box-shadow qui dépasse la boîte est rogné net par
-     clip-path ET par overflow:hidden sur le MÊME élément (cas de .card, G7 —
-     le polygone du coin plié EST la border-box). filter: drop-shadow() sur ce
-     même élément n'est soumis ni à l'un ni à l'autre — technique standard.
+  /* Craft fix (gate, priorité 1) — élévations en filter: drop-shadow() :
+     un box-shadow qui dépasse la boîte est rogné net par clip-path ET par
+     overflow:hidden sur le MÊME élément (cas de .card, G7 — le polygone du coin
+     plié EST la border-box). filter: drop-shadow() sur ce même élément n'est
+     soumis ni à l'un ni à l'autre — technique standard.
      drop-shadow() n'accepte qu'une ombre à la fois et aucun spread-radius :
-     on chaîne une fonction par calque ; --sh-1/--sh-2 n'utilisent déjà aucun
-     spread, conversion directe sans perte. */
+     on chaîne une fonction par calque. */
   /* Craft fix #2 (gate round 2, défaut perf) — --sh-1-filter est le SEUL de
      ces deux tokens porté en permanence, et par TOUTES les cartes d'une grille
      non virtualisée (renderGrid boucle tous les morceaux) : chaque passe de
@@ -542,7 +540,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   border-right: 1px solid var(--border);
   padding: 20px 16px 0;
   display: flex; flex-direction: column; gap: 3px;
-  overflow-y: auto;
+  overflow-y: auto; scroll-padding-bottom: 72px; /* le pied collant ne cache pas le tag au foyer */
 }
 
 .brand {
@@ -617,14 +615,17 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 .dial { display: block; width: 100%; max-width: 214px; margin: 0 auto; overflow: visible; }
 .dial .from { stop-color: var(--ka); }
 .dial .to   { stop-color: var(--kb); }
-.seg path { fill: var(--bg-1); stroke: var(--border-soft); stroke-width: 1; transition: opacity var(--t); }
+.seg path { fill: var(--bg-1); stroke: var(--border-soft); stroke-width: 1; transition: fill-opacity var(--t); }
 .seg text, .hub text { text-anchor: middle; pointer-events: none; user-select: none; }
 .seg text { font: 700 12.5px var(--sans); fill: var(--text-3); opacity: .72; transition: opacity var(--t); }
 .seg.minor text { font-size: 11px; }
 .seg[role] { cursor: pointer; }
 .seg.lit path, .seg.on path { fill: var(--lit); stroke: var(--border); }
 .seg.lit text, .seg.on text { fill: var(--ki); opacity: 1; }
-.dial.filtered .seg.lit:not(.on) { opacity: .42; }
+/* Une tonalité choisie, les autres pâlissent, mais leur nom reste plus lisible que celui
+   des cases éteintes : elles se touchent encore. */
+.dial.filtered .seg.lit:not(.on) path { fill-opacity: .45; }
+.dial.filtered .seg.lit:not(.on) text { fill: var(--text); }
 .seg.on path { stroke: var(--accent); stroke-width: 2; }
 .seg:focus { outline: none; }
 .seg:focus-visible path { stroke: var(--text); stroke-width: 3; }
@@ -634,7 +635,8 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 .hub .sub { font: 500 10.5px var(--sans); fill: var(--text-2); }
 @media (hover: hover) {
   .seg[role]:hover path { stroke: var(--text-2); }
-  .dial.filtered .seg.lit:not(.on):hover { opacity: .8; }
+  .dial.filtered .seg.lit:not(.on):hover path { fill-opacity: 1; }
+  .dial.filtered .seg.lit:not(.on):hover text { fill: var(--ki); }
 }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 6px; }
@@ -676,7 +678,6 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   letter-spacing: -.03em; font-variant-numeric: lining-nums;
   white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis;
 }
-.topbar h1:focus { outline: none; }
 /* La tonalité choisie au cadran, à retirer d'un doigt. */
 .key-chip {
   display: inline-flex; align-items: center; gap: 6px; flex: none;
@@ -684,6 +685,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   border: 0; border-radius: var(--r-xs); cursor: pointer; position: relative;
   box-shadow: var(--sh-1), inset 0 1px 0 rgba(233,228,210,.18), inset 0 -2px 3px rgba(3,3,9,.3);
 }
+.key-chip b { font-weight: inherit; }
 .key-chip::before { content: ""; position: absolute; inset: -5px; }
 .key-chip .picto { width: 14px; height: 14px; stroke-width: 2.4; }
 .key-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -745,6 +747,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
   gap: 14px;
 }
+@media (min-width: 1400px) { .song-grid { grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); } }
 .empty {
   position: relative; isolation: isolate;
   grid-column: 1 / -1; color: var(--text-2);
@@ -800,7 +803,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 
 /* Fiches : le dos coloré porte la tonalité, comme la tranche d'une partition. */
 .card {
-  display: grid; grid-template-columns: 58px minmax(0, 1fr); min-height: 106px;
+  display: grid; grid-template-columns: 50px minmax(0, 1fr); min-height: 106px;
   background:
     /* « Le cran au-dessus » — G7 : coin plié bas-droit (carton de catalogue).
        Micro-ombre 2 tons dans le pli (même paire --shadow-light/-dark que
@@ -840,7 +843,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
     linear-gradient(180deg, var(--bg-3), var(--bg-2));
   /* Craft fix (gate) : la moitié inset de --sh-deboss-deep reste en
      box-shadow (elle ne dépasse jamais la boîte, le rognage ne lui coûte
-     rien) ; seule la moitié externe (--sh-2, l'élévation) part en filter. */
+     rien) ; seule la moitié externe (l'élévation) part en filter. */
   box-shadow: var(--sh-deboss-deep);
   filter: var(--sh-2-filter);
 }
@@ -848,9 +851,9 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 /* Parité clavier ↔ souris (itér.4) : la carte est un <article> NON focusable (Issue 10 : plus de
    role=button, cf. app.js/renderGrid), donc `.card:focus-visible` ne pouvait
    jamais matcher et son `outline:none` faisait croire à un indicateur de
-   remplacement inexistant. C'est le focus du titre .t (makeA11yButton) ou du
+   remplacement inexistant. C'est le focus du titre .t (openLabel) ou du
    bouton .fav qui grave la CARTE entière, en plus de leur propre outline
-   (:focus-visible global / .card .fav:focus-visible) — jamais à sa place.
+   (.card .t:focus-visible / .song-grid .fav:focus-visible) — jamais à sa place.
    Pas de translateY : la tabulation séquentielle doit rester calme. */
 .card:focus-within {
   border-color: var(--border-strong);
@@ -890,9 +893,11 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 .card .t {
   font-family: var(--display-xl); font-size: 20px; font-weight: 700; line-height: 1.1;
   letter-spacing: -.005em; font-variant-numeric: lining-nums;
-  margin-right: 24px; padding-bottom: .1em; overflow-wrap: anywhere;
+  margin-right: 22px; padding-bottom: .1em; overflow-wrap: anywhere;
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
 }
+@media (min-width: 701px) { .card .t.long { font-size: 18px; } }
+.card .t:focus-visible { outline-offset: 0; border-radius: 4px; }
 .card .a, .card .tg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .a { font-size: 13px; color: var(--text-2); }
 .card .tg { margin-top: auto; padding: 8px 14px 0 0; font-size: 12px; color: var(--text-3); }
@@ -917,7 +922,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 .grid-scroll:has(> .index) { padding-top: 16px; }
 .plate { columns: 360px; column-gap: 44px; column-rule: 1px solid var(--border-soft); }
 .plate + .plate { margin-top: 20px; padding-top: 22px; border-top: 1px solid var(--accent-line); }
-.letter { break-inside: avoid; scroll-margin-top: 18px; }
+.letter { break-inside: avoid; }
 .letter.long { break-inside: auto; }
 .letter.found { animation: letterFound 1.6s var(--ease); }
 @keyframes letterFound { 0%, 45% { background-color: var(--accent-tint); } }
@@ -931,14 +936,14 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   display: flex; align-items: center; min-height: 44px; break-inside: avoid;
   cursor: pointer; border-radius: var(--r-xs); transition: background-color var(--t-fast);
 }
-.entry .names { display: flex; align-items: baseline; gap: 9px; min-width: 0; padding: 4px 0; }
+/* L'artiste passe sous le titre quand la ligne est trop courte pour les deux. */
+.entry .names { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 9px; min-width: 0; padding: 4px 0; }
 .entry .t {
   font-family: var(--display-xl); font-size: 21px; font-weight: 700; line-height: 1.05;
   letter-spacing: -.005em; font-variant-numeric: lining-nums; overflow-wrap: anywhere;
 }
-/* L'artiste s'efface en premier, le titre ne se replie qu'ensuite. */
 .entry .a {
-  flex-shrink: 99999; min-width: 0; font-size: 13px; color: var(--text-2);
+  min-width: 0; font-size: 13px; line-height: 1.2; color: var(--text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .entry .dots {
@@ -951,7 +956,10 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 .entry .names:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 @media (hover: hover) { .entry:hover { background-color: var(--bg-1); } }
 /* Rangé par artiste, l'artiste prend la place et la gravure du titre. */
-.by-artist .entry .a { order: -1; font: 700 21px/1.05 var(--display-xl); color: var(--text); flex-shrink: 1; }
+.by-artist .entry .a {
+  order: -1; font: 700 21px/1.05 var(--display-xl); color: var(--text);
+  letter-spacing: -.005em; font-variant-numeric: lining-nums;
+}
 .by-artist .entry .t { font: 400 13px/1.2 var(--sans); color: var(--text-2); letter-spacing: 0; }
 .plate { animation: cardRise .42s var(--ease) backwards; }
 
@@ -2467,7 +2475,8 @@ p.curve-cap { margin-bottom: 8px; }
   .livebar { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
   /* Tablette en portrait : la recherche passe sur sa propre ligne. À côté du titre
      et du tri, il lui restait 60px : on ne voyait pas ce qu'on tapait. */
-  .topbar { flex-wrap: wrap; row-gap: 12px; }
+  .topbar { flex-wrap: wrap; gap: 12px 10px; }
+  .topbar h1 { flex: 1 1 0; max-width: max-content; }
   .lib-search-wrap { max-width: none; margin-left: 0; order: 3; flex-basis: 100%; }
   .view-switch { margin-left: auto; }
   /* Programme : titre sur toute la largeur, actions dessous, artiste sous le titre. */
@@ -2515,7 +2524,7 @@ p.curve-cap { margin-bottom: 8px; }
   }
   body.drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
   .topbar { padding: 10px 14px; gap: 10px 8px; }
-  .topbar h1 { flex: 1 1 0; max-width: max-content; font-size: 22px; }
+  .topbar h1 { font-size: 22px; }
   /* Titre et vues sur la première ligne ; la recherche et le tri se partagent la seconde. */
   .topbar .key-chip { margin-left: -2px; }
   .lib-search-wrap { flex: 1 1 calc(100% - 150px); }
@@ -2577,6 +2586,11 @@ p.curve-cap { margin-bottom: 8px; }
   .chord-diagrams-bar { padding: 8px 14px; }
   .dialog { padding: 18px; }
   .drum-num-end { margin-left: 0; }
+}
+/* Téléphone étroit : « Morceaux en » et sa plaque tiennent d'un trait. */
+@media (max-width: 380px) {
+  .topbar h1:has(+ .key-chip:not([hidden])) { font-size: 19px; }
+  .view-switch button { min-width: 38px; padding: 0 9px; }
 }
 
 /* ============================================================
@@ -2769,8 +2783,8 @@ html.vt-page::view-transition-new(reader-sheet) {
   /* `.card:focus-visible` retiré ici aussi : même sélecteur mort que plus haut
      (la carte n'est pas focusable) — :focus-within couvre déjà le cas clavier. */
   .card:hover, .card:focus-within {
-    /* Craft fix (gate) : --sh-2 retiré d'ici (dépassait la boîte, rogné par
-       clip-path/overflow) — reste porté par le filter posé plus haut sur
+    /* Craft fix (gate) : pas d'élévation ici (elle dépassait la boîte, rognée par
+       clip-path/overflow) — elle est portée par le filter posé plus haut sur
        .card:hover/.card:focus-within, que cette règle ne redéclare pas donc
        ne remplace pas. Les deux insets ci-dessous ne dépassent jamais la
        boîte : le rognage ne leur coûte rien. */
@@ -3362,6 +3376,9 @@ body:not(.concert-live) .picker-item.taken {
    mapping scroll-timeline (la barre sauterait instantanément à 100%). */
 @media (prefers-reduced-motion: reduce) {
   .reader-rail-fill { animation-duration: auto !important; }
+  /* La lettre atteinte dans l'Index : une couleur qui s'éteint sur place, seul repère
+     quand la planche ne peut pas la monter en haut de l'écran. */
+  .letter.found { animation-duration: 1.6s !important; }
 }
 
 /* ============================================================
@@ -3374,12 +3391,12 @@ body:not(.concert-live) .picker-item.taken {
   #btn-pupitre.active { outline: 2px solid CanvasText; }
   .box.on { outline: 2px solid CanvasText; }
   .chip[aria-pressed="true"], .view-switch [aria-pressed="true"] { outline: 2px solid CanvasText; outline-offset: -2px; }
+  .chip:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
   .spine { border-right: 1px solid CanvasText; }
   .seg path { fill: Canvas; stroke: GrayText; }
   .seg.lit path { fill: Canvas; stroke: CanvasText; }
   .seg text, .hub text { fill: CanvasText !important; }
   .seg:not(.lit):not(.on) text { fill: GrayText !important; }
-  .dial.filtered .seg.lit:not(.on) { opacity: 1; }
   .seg.on path { fill: Highlight; }
   .seg.on text { fill: HighlightText !important; }
   .seg:focus-visible path { stroke: Highlight; stroke-width: 4; }

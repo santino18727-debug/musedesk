@@ -802,7 +802,7 @@ function setupDrawer() {
   // Cliquer une action dans une sidebar ferme le tiroir (on a navigué).
   ['#lib-sidebar', '#set-sidebar'].forEach((sel) => {
     document.querySelector(sel)?.addEventListener('click', (e) => {
-      if (!e.target.closest('.nav-item, .chip, .seg[role], .btn, .set-item, .back')) return;
+      if (!e.target.closest('.nav-item, .chip, .btn, .set-item, .back')) return;
       if (document.body.classList.contains('drawer-open')) focusDrawerToggle();
       closeDrawer();
     });
@@ -910,6 +910,8 @@ function reselect({ animate = false } = {}) {
 const fifthAttr = (key) => { const f = fifthOf(key); return f === null ? '' : ` data-fifth="${f}"`; };
 
 const titleOf = (song) => song.title || 'Sans titre';
+// « Californication » ne tient pas sur une fiche au corps normal : il perdait sa dernière lettre.
+const hasLongWord = (title) => title.split(/[\s-]+/).some((word) => word.length > 11);
 const favButton = (song) => `<button type="button" class="fav${song.favorite ? ' on' : ''}" title="Favori"
   aria-label="${escapeHTML(`« ${titleOf(song)} » en favori`)}" aria-pressed="${!!song.favorite}">${picto('star')}</button>`;
 // Le titre est seul activable au clavier : la ligne entière contient déjà un <button>.
@@ -922,7 +924,7 @@ function cardHTML(song, field) {
   return `<article class="card" data-id="${escapeHTML(song.id)}"${field ? ` data-letter="${letterOf(song[field])}"` : ''}>
     <span class="spine${key.length > 2 ? ' tight' : ''}"${fifthAttr(key)} aria-hidden="true">${key ? escapeHTML(key) : picto('note')}</span>
     <div class="body">
-      <div class="t" ${openLabel(song, key)}>${escapeHTML(titleOf(song))}</div>
+      <div class="t${hasLongWord(titleOf(song)) ? ' long' : ''}" ${openLabel(song, key)}>${escapeHTML(titleOf(song))}</div>
       <div class="a">${escapeHTML(song.artist || '—')}</div>
       <div class="tg">${escapeHTML((song.tags || []).join(', '))}</div>
     </div>
@@ -937,7 +939,7 @@ function entryHTML(song) {
     <div class="names" ${openLabel(song, key)}><span class="t">${escapeHTML(titleOf(song))}</span><span class="a">${escapeHTML(song.artist || '')}</span></div>
     <span class="dots" aria-hidden="true"></span>
     ${favButton(song)}
-    ${keyPlateHTML(key)}
+    ${keyPlateHTML(key, { mute: true })}
   </article>`;
 }
 
@@ -946,7 +948,7 @@ const plateHTML = (sections) => `<div class="plate">${sections.map(({ letter, mo
     ${letter ? `<h2>${letter}${more ? '<small>suite</small>' : ''}</h2>` : ''}${songs.map(entryHTML).join('')}
   </section>`).join('')}</div>`;
 
-function renderGrid(songs, { libraryEmpty = false, animate = true, field = 'title' } = {}) {
+function renderGrid(songs, { libraryEmpty = false, animate = true, field } = {}) {
   const grid = $('#song-grid');
   const index = state.libView === 'index';
   grid.className = `song-grid${index ? ' index' : ''}${index && field === 'artist' ? ' by-artist' : ''}${animate ? '' : ' no-anim'}`;
@@ -1010,7 +1012,7 @@ function renderTagList() {
   $('#tag-label').hidden = !counts.size;
   list.innerHTML = [...counts]
     .sort(([a, n], [b, m]) => m - n || a.localeCompare(b, 'fr', { sensitivity: 'base' }))
-    .map(([tag, n]) => `<button type="button" class="chip" data-filter="${escapeHTML(`tag:${tag}`)}" aria-pressed="${state.filter === `tag:${tag}`}">${escapeHTML(tag)}<em>${n}</em></button>`)
+    .map(([tag, n]) => `<button type="button" class="chip" data-filter="${escapeHTML(`tag:${tag}`)}" aria-pressed="${state.filter === `tag:${tag}`}" aria-label="${escapeHTML(`${tag}, ${n} morceau${n > 1 ? 'x' : ''}`)}">${escapeHTML(tag)}<em>${n}</em></button>`)
     .join('');
   if (held) [...list.children].find((el) => el.dataset.filter === held)?.focus();
 }
@@ -1056,6 +1058,7 @@ function renderDial(scope) {
     if (key) counts.set(key, (counts.get(key) || 0) + 1);
   }
   const dial = $('#key-dial');
+  const held = dial.contains(document.activeElement);
   const plural = (n) => `${n || 'aucun'} morceau${n > 1 ? 'x' : ''}`;
   const lit = [...dial.querySelectorAll('.seg')].filter((seg) => {
     const { key } = seg.dataset;
@@ -1077,6 +1080,8 @@ function renderDial(scope) {
   const stop = lit.find((seg) => seg === document.activeElement)
     || lit.find((seg) => seg.classList.contains('on')) || lit[0];
   lit.forEach((seg) => seg.setAttribute('tabindex', seg === stop ? '0' : '-1'));
+  // La case qui tenait le foyer vient de s'éteindre : il passe à une case allumée.
+  if (held && stop !== document.activeElement) (stop || $('#lib-title')).focus();
   dial.classList.toggle('filtered', !!state.keyFilter);
   dial.querySelector('.name').textContent = state.keyFilter || 'Toutes';
   dial.querySelector('.sub').textContent = state.keyFilter ? plural(counts.get(state.keyFilter)) : 'tonalités';
@@ -1086,6 +1091,9 @@ function renderDial(scope) {
 function pickKey(key) {
   state.keyFilter = state.keyFilter === key ? '' : key;
   reselect();
+  // Ici plutôt que dans setupDrawer() : au clavier il n'y a pas de clic, et une case qui
+  // s'éteint n'est déjà plus un bouton quand le tiroir la regarde.
+  if (document.body.classList.contains('drawer-open')) { focusDrawerToggle(); closeDrawer(); }
 }
 
 // Barre alphabet : les lettres du titre, ou de l'artiste quand il range la liste.
@@ -1112,9 +1120,20 @@ function onAlphaClick(e) {
   // explicite prime sur le bloc CSS prefers-reduced-motion.
   const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
   const goal = [...document.querySelectorAll('#song-grid [data-letter]')].find((el) => el.dataset.letter === letter);
-  goal.scrollIntoView({ behavior, block: 'start' });
-  // Dans l'Index, la lettre arrive dans l'une des deux colonnes : elle se signale.
-  if (state.libView === 'index') goal.classList.add('found');
+  if (state.libView !== 'index') {
+    goal.scrollIntoView({ behavior, block: 'start' });
+    return;
+  }
+  // Une longue lettre commence au bas d'une colonne et finit en haut de l'autre. Son
+  // cadre part alors du haut de la planche : on descend assez pour que la lettrine et
+  // son premier titre soient à l'écran.
+  const scroller = $('.grid-scroll');
+  const { top } = scroller.getBoundingClientRect();
+  const start = goal.getBoundingClientRect().top - top - 18;
+  const firstTitle = goal.querySelector('.entry').getBoundingClientRect().bottom - top - scroller.clientHeight + 8;
+  scroller.scrollBy({ top: Math.max(start, firstTitle), behavior });
+  // La lettre arrive dans l'une des deux colonnes : elle se signale.
+  goal.classList.add('found');
 }
 
 // Changement de filtre sidebar
@@ -1512,7 +1531,8 @@ function closeReader(opts = {}) {
     $('#reader-content').classList.remove('two-col', 'no-chords', 'set-end');
     $('#btn-twocol').classList.remove('active');
     $('#btn-twocol').setAttribute('aria-pressed', 'false');
-    showView('library');
+    // Le morceau qu'on referme est le dernier ouvert : une liste rangée par date bouge.
+    showView('library', () => { if (!letterField()) renderLibrary({ animate: false }); });
     opts.afterView?.();
   };
 
@@ -2301,10 +2321,10 @@ const DRAWER_TOGGLE = `<button class="drawer-toggle btn" aria-label="Ouvrir la l
   aria-expanded="false" aria-controls="set-sidebar">☰</button>`;
 
 // Plaque de tonalité aux couleurs du cycle des quintes. Sans accord dans la grille, la
-// place reste vide.
-function keyPlateHTML(key) {
+// place reste vide. `mute` : la ligne dit déjà la tonalité, le lecteur d'écran la passe.
+function keyPlateHTML(key, { mute = false } = {}) {
   return key
-    ? `<span class="key-plate"${fifthAttr(key)}>${escapeHTML(key)}</span>`
+    ? `<span class="key-plate"${fifthAttr(key)}${mute ? ' aria-hidden="true"' : ''}>${escapeHTML(key)}</span>`
     : '<span class="key-plate none" aria-hidden="true"></span>';
 }
 
@@ -3790,7 +3810,8 @@ function bindAllEvents() {
     const filter = e.target.closest('[data-filter]')?.dataset.filter;
     if (!filter) return;
     if (filter === 'all') state.keyFilter = ''; // « Tous les morceaux » les montre vraiment tous
-    setFilter(filter);
+    // Un tag se retire comme une tonalité, en le retouchant. La tonalité, elle, reste.
+    setFilter(filter === state.filter && filter.startsWith('tag:') ? 'all' : filter);
     $('.grid-scroll').scrollTop = 0;
   });
   $('#lib-key').addEventListener('click', () => { pickKey(state.keyFilter); $('#lib-title').focus(); });
@@ -3951,6 +3972,11 @@ function bindAllEvents() {
   document.addEventListener('animationend', (e) => {
     if (e.animationName === 'lightSweep') e.target.classList.remove('sweep-once');
     if (e.animationName === 'favStamp')   e.target.classList.remove('fav-stamp');
+    if (e.animationName === 'letterFound') e.target.classList.remove('found');
+  });
+  // Ouvrir un morceau cache la liste et annule l'animation : sans ceci, la lettre se
+  // rallumait à chaque retour.
+  document.addEventListener('animationcancel', (e) => {
     if (e.animationName === 'letterFound') e.target.classList.remove('found');
   });
 
