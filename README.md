@@ -6,7 +6,7 @@ Colle une grille depuis Ultimate Guitar → elle est rangée localement → affi
 
 ## Aperçu
 
-**Bibliothèque** — cartes, recherche instantanée, filtres par tag/favori, accès alphabétique.
+**Bibliothèque** — vues Fiches et Index, recherche instantanée, filtres par tonalité, tag ou favori, accès alphabétique.
 
 ![Bibliothèque MuseDesk](docs/screenshots/01-bibliotheque.png)
 

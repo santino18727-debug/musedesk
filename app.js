@@ -1,22 +1,23 @@
 // app.js — Orchestration complète de MuseDesk
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
-import * as db from './db.js?v=44';
-import { renderSongHTML, detectKey, transposeChord, parseSong, isChord, foldText } from './parser.js?v=44';
-import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=44';
-import { LocalFolderProvider } from './fsprovider.js?v=44';
-import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=44';
-import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=44';
-import * as live from './live.js?v=44';
-import { findChord, barreSpan } from './chords.js?v=44';
+import * as db from './db.js?v=45';
+import { renderSongHTML, detectKey, transposeChord, parseSong, isChord, foldText } from './parser.js?v=45';
+import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=45';
+import { LocalFolderProvider } from './fsprovider.js?v=45';
+import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=45';
+import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=45';
+import * as live from './live.js?v=45';
+import { findChord, barreSpan } from './chords.js?v=45';
 import { DRUM_STYLES, normalizeDrums, normalizeBpm, bpmFromTaps, generateBar, pickSample, beatsPerBar, KIT_SAMPLES,
-  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=44';
-import { tempoCurve, durationLabel, dropIndex, MIN_TEMPOS } from './programme.js?v=44';
-import { createDrumPlayer } from './drumplayer.js?v=44';
-import { parseMidi, buildDrumTrack } from './midi.js?v=44';
-import { findMidi } from './midisearch.js?v=44';
-import { fetchSongBpm } from './getsongbpm.js?v=44';
-import { fetchReccoBpm } from './reccobeats.js?v=44';
+  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=45';
+import { tempoCurve, durationLabel, dropIndex, MIN_TEMPOS } from './programme.js?v=45';
+import { fifthOf, dialKey, dialSegments, ALPHABET, letterOf, sortByLetter, plates } from './bibliotheque.js?v=45';
+import { createDrumPlayer } from './drumplayer.js?v=45';
+import { parseMidi, buildDrumTrack } from './midi.js?v=45';
+import { findMidi } from './midisearch.js?v=45';
+import { fetchSongBpm } from './getsongbpm.js?v=45';
+import { fetchReccoBpm } from './reccobeats.js?v=45';
 
 // ============================================================
 // ÉTAT APPLICATIF
@@ -25,8 +26,10 @@ const state = {
   // Bibliothèque
   songs: [],
   setlists: [],
-  filter: 'all',       // 'all' | 'favorites' | 'recent' | 'setlists' | tag-string
+  filter: 'all',       // 'all' | 'favorites' | 'recent' | 'tag:…'
+  keyFilter: '',       // case du cadran choisie (« Am »), '' = toutes les tonalités
   sortBy: 'title',     // 'title' | 'artist' | 'recent'
+  libView: 'fiches',   // 'fiches' | 'index', retenu d'une séance à l'autre
   searchQuery: '',
 
   // Lecteur
@@ -113,7 +116,7 @@ function keyOf(content) {
 }
 
 // B (audit) : mémoïsation des accords distincts d'un morceau — même esprit que
-// _keyCache ci-dessus. parseSong() est coûteux et getFilteredSongs() est
+// _keyCache ci-dessus. parseSong() est coûteux et songsInScope() est
 // rappelé à CHAQUE frappe clavier dans la recherche ; sans cache on re-parse
 // TOUTE la bibliothèque à chaque caractère tapé. Le contenu est la clé (auto-
 // invalidé si le morceau est édité, puisque la clé change avec lui).
@@ -289,6 +292,7 @@ async function boot() {
   await seedIfEmpty();
   state.songs    = await db.getAllSongs();
   state.setlists = await db.getAllSetlists();
+  buildDial();
   renderLibrary();
   playBootSequence(); // « Le cran au-dessus » G5/G4 — cartes déjà montées (renderLibrary)
   bindAllEvents();
@@ -312,7 +316,7 @@ function playBootSequence() {
   try { sessionStorage.setItem('md-boot-played', '1'); } catch { /* non bloquant */ }
   // 1ère carte de la grille (ou l'illustration d'état vide, qui a déjà son
   // propre tracé G4 — cf. styles.css .empty-illu .illu-main) reçoit le sceau.
-  const firstTitle = document.querySelector('#song-grid .card .t');
+  const firstTitle = document.querySelector('#song-grid .t');
   if (firstTitle) firstTitle.classList.add('boot-seal');
   void veil.offsetWidth; // force le reflow avant de déclencher l'animation
   veil.classList.add('open');
@@ -798,7 +802,9 @@ function setupDrawer() {
   // Cliquer une action dans une sidebar ferme le tiroir (on a navigué).
   ['#lib-sidebar', '#set-sidebar'].forEach((sel) => {
     document.querySelector(sel)?.addEventListener('click', (e) => {
-      if (e.target.closest('.nav-item, .btn, .set-item, .back')) closeDrawer();
+      if (!e.target.closest('.nav-item, .chip, .btn, .set-item, .back')) return;
+      if (document.body.classList.contains('drawer-open')) focusDrawerToggle();
+      closeDrawer();
     });
   });
 }
@@ -812,19 +818,18 @@ function setupDrawer() {
 // importé avant lui — aucune migration IndexedDB requise).
 const recencyOf = (s) => s.lastOpenedAt || s.updatedAt || '';
 
-// Retourne la liste filtrée + triée
-function getFilteredSongs() {
+// Morceaux retenus par la barre latérale et la recherche, sans la tonalité : c'est ce
+// que compte le cadran, qui n'allume que les cases où il reste quelque chose à jouer.
+function songsInScope() {
   let list = [...state.songs];
 
   // Filtre sidebar
   if (state.filter === 'favorites') {
     list = list.filter((s) => s.favorite);
   } else if (state.filter === 'recent') {
-    list = [...list].sort((a, b) => recencyOf(b).localeCompare(recencyOf(a)));
-    list = list.slice(0, 12);
+    list = byRecency(list).slice(0, 12);
   } else if (state.filter !== 'all') {
-    // Filtre par tag
-    list = list.filter((s) => (s.tags || []).includes(state.filter));
+    list = list.filter((s) => (s.tags || []).includes(state.filter.slice(4))); // 'tag:…'
   }
 
   // Filtre recherche — B (audit) : étend la recherche au CONTENU des accords
@@ -840,27 +845,27 @@ function getFilteredSongs() {
       chordsOf(s.content).some((c) => c.includes(q))
     );
   }
-
-  // Tri
-  if (state.sortBy === 'artist') {
-    list.sort((a, b) => (a.artist || '').localeCompare(b.artist || '', 'fr', { sensitivity: 'base' }));
-  } else if (state.sortBy === 'recent') {
-    list.sort((a, b) => recencyOf(b).localeCompare(recencyOf(a)));
-  } else {
-    list.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'fr', { sensitivity: 'base' }));
-  }
-
   return list;
+}
+
+const byRecency = (songs) => [...songs].sort((a, b) => recencyOf(b).localeCompare(recencyOf(a)));
+
+// Champ qui range la liste par ordre alphabétique, '' quand elle suit les dates.
+// « Récents » est toujours dans l'ordre des dernières ouvertures.
+function letterField() {
+  if (state.filter === 'recent' || state.sortBy === 'recent') return '';
+  return state.sortBy === 'artist' ? 'artist' : 'title';
 }
 
 // A-L1 (audit animation) : animate=false pour les rendus de MISE À JOUR
 // (recherche, tri, favori, sync, import/édition) — l'entrée échelonnée des
 // cartes ne rejoue qu'au premier affichage ou au vrai changement de vue/filtre.
 function renderLibrary({ animate = true } = {}) {
-  const songs = getFilteredSongs();
-  // Harden (P0) — le garde « if (state.filter === 'setlists') return » a sauté
-  // avec la redirection qu'il protégeait : getFilteredSongs() ne navigue plus,
-  // donc renderLibrary rend toujours une vraie bibliothèque.
+  const scope = songsInScope();
+  const picked = state.keyFilter
+    ? scope.filter((s) => dialKey(keyOf(s.content)) === state.keyFilter) : scope;
+  const field = letterField();
+  const songs = field ? sortByLetter(picked, field) : byRecency(picked);
 
   // Badges sidebar
   $('#badge-all').textContent = state.songs.length;
@@ -869,109 +874,90 @@ function renderLibrary({ animate = true } = {}) {
   $('#badge-sets').textContent = state.setlists.length;
 
   // Titre topbar
-  const titles = {
-    all: 'Tous les morceaux',
-    favorites: 'Favoris',
-    recent: 'Récents',
-    // Harden (P0) — plus d'entrée 'setlists' : state.filter ne peut plus valoir
-    // cette valeur, la ligne serait morte et rappellerait un couplage supprimé.
-  };
-  $('#lib-title').textContent = titles[state.filter] || `Tag : ${state.filter}`;
-  $('#lib-count').textContent = `${songs.length} chanson${songs.length > 1 ? 's' : ''}`;
+  // Avec une tonalité, le titre et sa plaque se lisent d'un trait : « Morceaux en [Am] ».
+  const key = state.keyFilter;
+  const titles = { all: key ? 'Morceaux' : 'Tous les morceaux', favorites: 'Favoris', recent: 'Récents' };
+  const title = titles[state.filter] || `Tag : ${state.filter.slice(4)}`;
+  $('#lib-title').innerHTML = escapeHTML(title) + (key ? ` en<span class="sr-only"> ${key}</span>` : '');
+  const count = `${songs.length}<span class="sr-only"> morceau${songs.length > 1 ? 'x' : ''}</span>`;
+  // Zone d'annonce : la réécrire à l'identique la ferait relire à chaque synchro.
+  if ($('#lib-count').innerHTML !== count) $('#lib-count').innerHTML = count;
+  const chip = $('#lib-key'); // rappelle le filtre du cadran, caché dans le tiroir sur téléphone
+  chip.hidden = !key;
+  chip.dataset.fifth = fifthOf(key) ?? '';
+  chip.querySelector('b').textContent = key;
+  chip.setAttribute('aria-label', `${key} : revenir à toutes les tonalités`);
+  $('#lib-sort').parentElement.hidden = state.filter === 'recent';
+  document.querySelectorAll('#lib-view button').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.view === state.libView)));
 
-  renderGrid(songs, { libraryEmpty: state.songs.length === 0, animate });
+  renderGrid(songs, { libraryEmpty: state.songs.length === 0, animate, field });
   renderTagList();
-  renderAlphaBar(songs);
+  renderDial(scope);
+  renderAlphaBar(songs, field);
 }
 
-// Palette déterministe par titre, alignée « Partition Gravée » (indigo / or /
-// vert-de-gris). Craft fix (gate) : la palette précédente était CHAUDE
-// (terracotta/ocre/brique/orange brûlé), vestige de l'identité « zéro bleu »
-// abandonnée lors du pivot de thème. Elle survivait sur la surface la plus
-// lumineuse de la vue par défaut — les pochettes donnaient donc à la
-// Bibliothèque une dominante orange en contradiction directe avec le reste de
-// l'app. Ici : que des teintes froides ou dorées, aucune brique/orange.
-//
-// Contrainte de lisibilité — coverStyle() choisit l'encre au seuil de
-// luminance 150, ce qui crée une ZONE MORTE entre ~90 et ~150 (trop clair pour
-// l'encre crème, trop sombre pour l'encre indigo : jusqu'à 2.3:1). Chaque
-// couple est donc volontairement soit franchement sombre (lum < 85), soit
-// franchement clair (lum > 155). Contrastes WCAG vérifiés par calcul sur LES
-// DEUX extrémités du dégradé (le texte se pose sur un linear-gradient) :
-// pire cas 4.62:1, tous ≥ AA pour l'initiale 18px/700.
-// Harden (critique — spécificité du design) : la pochette dérive désormais de
-// la MUSIQUE, plus du titre. Elle était indexée sur un hash du titre, ce qui
-// faisait de la surface la plus colorée de la vue par défaut une décoration
-// interchangeable — n'importe quelle app de médias aurait pu la reprendre telle
-// quelle, alors que la tonalité était déjà calculée (keyOf) juste à côté.
-//
-// L'index est la position dans le CYCLE DES QUINTES, donc l'armure. Deux
-// conséquences musicalement justes : les tonalités voisines dans le cycle
-// (C-G-D) reçoivent des teintes voisines, et un relatif mineur partage la
-// couleur de son majeur (Am et C ont la même armure — c'est la même famille).
-// La grille se lit alors comme une carte harmonique : les morceaux qui tiennent
-// dans le même manche se ressemblent à l'œil.
-//
-// 12 positions, contrastes recalculés sur les DEUX extrémités de chaque
-// dégradé : pire cas 4.62:1, tous ≥ AA pour l'initiale 18px/700. Chaque couple
-// évite la zone morte du seuil d'encre (lum ~90-150), cf. coverStyle.
-const COVER_PALETTES = [
-  ['#c9a45c', '#a9843f'], // 0  C  / Am   or patiné (--accent)  5.34:1
-  ['#8fc6b5', '#6fae9c'], // 1  G  / Em   céladon (--chord)     7.23:1
-  ['#37665a', '#1f4239'], // 2  D  / Bm   vert-de-gris          5.14:1
-  ['#d8c9a8', '#b8a67f'], // 3  A  / F#m  parchemin             7.75:1
-  ['#2f4858', '#1d2f3c'], // 4  E  / C#m  bleu de Prusse        7.54:1
-  ['#e0c489', '#c2a163'], // 5  B  / G#m  laiton clair          7.55:1
-  ['#3d4468', '#262b40'], // 6  F# / D#m  indigo encre          7.41:1
-  ['#b9cbb2', '#94ab8d'], // 7  Db / Bbm  sauge claire          7.46:1
-  ['#35704a', '#1f4a30'], // 8  Ab / Fm   vert forêt            4.62:1
-  ['#545c72', '#363c4e'], // 9  Eb / Cm   ardoise               5.23:1
-  ['#5f5540', '#3a3222'], // 10 Bb / Gm   bronze froid          5.77:1
-  ['#2b3a63', '#1a2440'], // 11 F  / Dm   bleu nuit             8.74:1
-];
+// Une autre sélection se lit depuis le haut.
+function reselect({ animate = false } = {}) {
+  renderLibrary({ animate });
+  $('.grid-scroll').scrollTop = 0;
+}
 
-// Tonalité -> position dans le cycle des quintes. Les enharmoniques (F#/Gb,
-// Db/C#…) pointent sur la même case : c'est la même armure au clavier.
-const KEY_TO_FIFTH = {
-  C: 0,  G: 1,  D: 2,  A: 3,  E: 4,  B: 5,
-  'F#': 6, Gb: 6, Db: 7, 'C#': 7, Ab: 8, 'G#': 8,
-  Eb: 9, 'D#': 9, Bb: 10, 'A#': 10, F: 11,
-  // Mineurs, alignés sur l'armure de leur relatif majeur.
-  Am: 0, Em: 1, Bm: 2, 'F#m': 3, Gbm: 3, 'C#m': 4, Dbm: 4,
-  'G#m': 5, Abm: 5, 'D#m': 6, Ebm: 6, Bbm: 7, 'A#m': 7,
-  Fm: 8, Cm: 9, Gm: 10, Dm: 11,
+// La couleur d'un morceau vient de sa tonalité, jamais de son titre : styles.css donne
+// une teinte à chaque case du cycle des quintes ([data-fifth]). Les tonalités voisines
+// (C, G, D) ont des teintes voisines, et un relatif mineur porte la couleur de son
+// majeur. Sans accord dans la grille, pas de couleur : elle ne voudrait rien dire.
+const fifthAttr = (key) => { const f = fifthOf(key); return f === null ? '' : ` data-fifth="${f}"`; };
+
+const titleOf = (song) => song.title || 'Sans titre';
+// Largeur du mot le plus long, en cadratins : la fiche en tire le corps du titre, sinon
+// « Californication » et « HALLELUJAH » perdaient leur dernière lettre à la ligne. Mesurée,
+// pas comptée : dix capitales sont plus larges que douze minuscules.
+const ruler = document.createElement('canvas').getContext('2d');
+const longestWord = (title) => {
+  ruler.font = '700 100px "Cormorant Garamond", Georgia, serif';
+  return Math.max(1, ...title.split(/[\s-]+/).map((word) => ruler.measureText(word).width / 100)).toFixed(2);
 };
-function coverHash(title) {
-  let h = 0;
-  const s = title || '?';
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) & 0xfffffff;
-  return h;
-}
-// Luminance perceptuelle (0..255) pour choisir une encre lisible sur la pochette.
-function coverLuminance(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-}
-// Style inline complet de la pochette : dégradé de fond + encre adaptée (sombre
-// sur pochette claire, crème sinon) — corrige le #fff illisible (~1.6:1) sur les
-// teintes claires.
-// `key` = tonalité détectée (keyOf), déjà calculée par renderGrid pour le badge :
-// aucun parse supplémentaire. Repli sur le hash du titre quand elle est absente
-// (morceau sans accord, paroles seules) ou inconnue de la table — la pochette
-// reste alors stable et lisible, elle ne signifie simplement rien.
-function coverStyle(title, key) {
-  const fifth = key ? KEY_TO_FIFTH[key] : undefined;
-  const idx = fifth !== undefined ? fifth : coverHash(title) % COVER_PALETTES.length;
-  const pair = COVER_PALETTES[idx];
-  const lum = (coverLuminance(pair[0]) + coverLuminance(pair[1])) / 2;
-  const ink = lum > 150 ? 'var(--accent-ink)' : 'var(--text)';
-  return `background:linear-gradient(135deg,${pair[0]},${pair[1]});color:${ink}`;
+const favButton = (song) => `<button type="button" class="fav${song.favorite ? ' on' : ''}" title="Favori"
+  aria-label="${escapeHTML(`« ${titleOf(song)} » en favori`)}" aria-pressed="${!!song.favorite}">${picto('star')}</button>`;
+// Le titre est seul activable au clavier : la ligne entière contient déjà un <button>.
+const openLabel = (song, key) => `role="button" tabindex="0" aria-label="${escapeHTML(
+  `Ouvrir « ${titleOf(song)} »${song.artist ? `, ${song.artist}` : ''}${key ? `, en ${key}` : ''}`)}"`;
+
+// Une fiche : le dos coloré porte la tonalité, comme la tranche d'une partition.
+function cardHTML(song, field) {
+  const key = keyOf(song.content);
+  return `<article class="card" data-id="${escapeHTML(song.id)}"${field ? ` data-letter="${letterOf(song[field])}"` : ''}>
+    <span class="spine${key.length > 2 ? ' tight' : ''}"${fifthAttr(key)} aria-hidden="true">${key ? escapeHTML(key) : picto('note')}</span>
+    <div class="body">
+      <div class="t" style="--word:${longestWord(titleOf(song))}" ${openLabel(song, key)}>${escapeHTML(titleOf(song))}</div>
+      <div class="a">${escapeHTML(song.artist || '—')}</div>
+      <div class="tg">${escapeHTML((song.tags || []).join(', '))}</div>
+    </div>
+    ${favButton(song)}
+  </article>`;
 }
 
-function renderGrid(songs, { libraryEmpty = false, animate = true } = {}) {
+// Une ligne de l'Index. Rangé par artiste, l'artiste passe devant.
+function entryHTML(song) {
+  const key = keyOf(song.content);
+  return `<article class="entry" data-id="${escapeHTML(song.id)}">
+    <div class="names" ${openLabel(song, key)}><span class="t">${escapeHTML(titleOf(song))}</span><span class="a">${escapeHTML(song.artist || '')}</span></div>
+    <span class="dots" aria-hidden="true"></span>
+    ${favButton(song)}
+    ${keyPlateHTML(key, { mute: true })}
+  </article>`;
+}
+
+const plateHTML = (sections) => `<div class="plate">${sections.map(({ letter, more, songs }) => `
+  <section class="letter${songs.length > 5 ? ' long' : ''}"${letter && !more ? ` data-letter="${letter}"` : ''}>
+    ${letter ? `<h2>${letter}${more ? '<small>suite</small>' : ''}</h2>` : ''}${songs.map(entryHTML).join('')}
+  </section>`).join('')}</div>`;
+
+function renderGrid(songs, { libraryEmpty = false, animate = true, field } = {}) {
   const grid = $('#song-grid');
-  grid.classList.toggle('no-anim', !animate); // A-L1 : coupe cardRise sur les updates
-  grid.innerHTML = '';
+  const index = state.libView === 'index';
+  grid.className = `song-grid${index ? ' index' : ''}${index && field === 'artist' ? ' by-artist' : ''}${animate ? '' : ' no-anim'}`;
 
   if (!songs.length) {
     // Bibliothèque encore vierge vs. simple filtre/recherche sans résultat :
@@ -980,158 +966,189 @@ function renderGrid(songs, { libraryEmpty = false, animate = true } = {}) {
     // (rien importé) n'a pas la même histoire que la loupe (filtre sans match).
     grid.innerHTML = libraryEmpty
       ? `<p class="empty"><svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-pupitre"/></svg>Le pupitre est encore vierge.<br>
-          <small>Importe une première partition — elle t'attend pour prendre l'encre.</small></p>`
+          <small>Ajoute une première partition : elle t'attend pour prendre l'encre.</small></p>`
       : `<p class="empty"><svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-loupe"/></svg>Rien sous ce filtre, pour l'instant.<br>
-          <small>Élargis la recherche, ou importe un nouveau morceau.</small></p>`;
+          <small>Élargis la recherche, ou ajoute un nouveau morceau.</small></p>`;
     return;
   }
-
-  for (const song of songs) {
-    const key = keyOf(song.content);
-    const initial = (song.title || '?')[0].toUpperCase();
-    // Issue 10 — la carte n'est PLUS role=button : elle contient un <button>.fav
-    // (button dans button = interdit ARIA). Même pattern que .song-row (Issue 3) :
-    // seul le titre .t devient activable au clavier (makeA11yButton), le clic
-    // souris sur toute la carte reste actif en bonus.
-    const card = document.createElement('article');
-    card.className = 'card';
-    card.dataset.id = song.id;
-
-    card.innerHTML = `
-      <div class="card-top">
-        <div class="cover" aria-hidden="true" style="${coverStyle(song.title, key)}">${escapeHTML(initial)}</div>
-      </div>
-      <button class="fav${song.favorite ? ' on' : ''}" data-id="${song.id}" title="Favori" aria-label="${song.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}" aria-pressed="${song.favorite}">${song.favorite ? '★' : '☆'}</button>
-      <div class="t">${escapeHTML(song.title)}</div>
-      <div class="a">${escapeHTML(song.artist || '—')}</div>
-      <div class="card-foot">
-        ${key ? `<span class="key-badge">${escapeHTML(key)}</span>` : ''}
-        ${(song.tags || []).slice(0, 2).map((t) => `<span class="tag-pill">${escapeHTML(t)}</span>`).join('')}
-      </div>
-    `;
-
-    // Clic souris sur la carte → lecteur (sauf sur le ★ favori)
-    // Item 2 (Éclat B) : source du morph = le titre de CETTE carte (querySelector
-    // au moment du clic, pas de closure stale — `card` est déjà la bonne closure).
-    card.addEventListener('click', (e) => {
-      if (e.target.classList.contains('fav')) return;
-      openReader(song.id, { sourceTitleEl: card.querySelector('.t') });
-    });
-    // Titre activable au clavier (role=button + tabindex ; Entrée/Espace gérés par
-    // le handler global). Le clic bulle vers le handler de la carte ci-dessus.
-    makeA11yButton(card.querySelector('.t'), `Ouvrir « ${song.title} »`);
-
-    // Clic favori
-    card.querySelector('.fav').addEventListener('click', async (e) => {
-      e.stopPropagation();
-      await db.toggleFavorite(song.id);
-
-      const idx = state.songs.findIndex((s) => s.id === song.id);
-      let justFavorited = false; // Item 6 (Éclat B) : true = on vient d'AJOUTER (pas un retrait)
-      if (idx !== -1) {
-        state.songs[idx].favorite = !state.songs[idx].favorite;
-        justFavorited = state.songs[idx].favorite;
-      }
-
-      renderLibrary({ animate: false });
-      // Issue 6 — renderLibrary() détruit la grille : reposer le focus sur le ★
-      // reconstruit (même pattern que les .row-move de setlist).
-      const favEl = document.querySelector(`.fav[data-id="${song.id}"]`);
-      favEl?.focus();
-      // Item 6 (Éclat B) : tampon d'encre — posé sur l'élément RECONSTRUIT (diff
-      // minimal : même endroit que le refocus ci-dessus), uniquement à l'ajout.
-      // Anti-empilement : on retire la classe avant de la reposer (rejoue depuis
-      // 0 même sur un re-clic rapide) ; nettoyage définitif via animationend
-      // (cf. bindAllEvents) au cas où l'utilisateur ne re-clique jamais.
-      if (favEl && justFavorited) {
-        favEl.classList.remove('fav-stamp');
-        void favEl.offsetWidth; // force reflow : relance l'anim depuis l'état initial
-        favEl.classList.add('fav-stamp');
-      }
-      scheduleAutoSync();
-    });
-
-    grid.appendChild(card);
-  }
+  grid.innerHTML = index
+    ? plates(songs, field).map(plateHTML).join('')
+    : songs.map((song) => cardHTML(song, field)).join('');
 }
 
-// Tags dynamiques dans la sidebar
+const songItems = () => [...document.querySelectorAll('#song-grid [data-id]')];
+
+// Un seul écouteur pour toute la grille : elle est reconstruite à chaque rendu.
+function onGridClick(e) {
+  const item = e.target.closest('[data-id]');
+  if (!item) return;
+  if (e.target.closest('.fav')) toggleFavorite(item);
+  else openReader(item.dataset.id, { sourceTitleEl: item.querySelector('.t') });
+}
+
+async function toggleFavorite(item) {
+  const { id } = item.dataset;
+  const at = songItems().indexOf(item);
+  const saved = await db.toggleFavorite(id);
+  const song = state.songs.find((s) => s.id === id);
+  if (!saved || !song) return;
+  song.favorite = saved.favorite;
+  renderLibrary({ animate: false });
+
+  // Issue 6 — renderLibrary() reconstruit la grille : le foyer revient sur l'étoile, ou
+  // sur la suivante quand le morceau vient de quitter les Favoris.
+  const items = songItems();
+  const same = items.find((el) => el.dataset.id === id);
+  const star = (same || items[Math.min(at, items.length - 1)])?.querySelector('.fav');
+  (star || $('#lib-title')).focus({ preventScroll: true });
+  // Item 6 (Éclat B) : tampon d'encre, à l'ajout seulement. La classe s'en va à la fin
+  // de l'animation (animationend, cf. bindAllEvents).
+  if (same && song.favorite) star.classList.add('fav-stamp');
+  scheduleAutoSync();
+}
+
+// Tous les tags, les plus fournis d'abord.
 function renderTagList() {
-  const tagMap = {};
+  const counts = new Map();
   for (const s of state.songs) {
-    for (const t of (s.tags || [])) {
-      tagMap[t] = (tagMap[t] || 0) + 1;
-    }
+    for (const t of new Set(s.tags)) counts.set(t, (counts.get(t) || 0) + 1);
   }
-
-  // Couleurs statiques pour les tags les plus communs
-  // Encres de tag — toutes dans la famille froide "Partition Gravée" (les 2
-  // vestiges chauds #c9a15a/#b0552f juraient sur l'indigo). Bleu-ardoise +
-  // mauve poussiéreux complètent l'or/vert-de-gris/vert sans réchauffer.
-  const tagColors = ['var(--chord)', 'var(--accent)', 'var(--go)', 'var(--chord-strong)', '#7e8bb5', '#a8829e'];
   const list = $('#tag-list');
-  list.innerHTML = '';
+  const held = list.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
+  $('#tag-label').hidden = !counts.size;
+  list.innerHTML = [...counts]
+    .sort(([a, n], [b, m]) => m - n || a.localeCompare(b, 'fr', { sensitivity: 'base' }))
+    .map(([tag, n]) => `<button type="button" class="chip" data-filter="${escapeHTML(`tag:${tag}`)}" aria-pressed="${state.filter === `tag:${tag}`}" aria-label="${escapeHTML(`${tag}, ${n} morceau${n > 1 ? 'x' : ''}`)}">${escapeHTML(tag)}<em>${n}</em></button>`)
+    .join('');
+  if (held) [...list.children].find((el) => el.dataset.filter === held)?.focus();
+}
 
-  Object.entries(tagMap).slice(0, 6).forEach(([tag, count], i) => {
-    const el = document.createElement('div');
-    el.className = `nav-item${state.filter === tag ? ' active' : ''}`;
-    el.dataset.filter = tag;
-    el.innerHTML = `
-      <span class="tag-chip">
-        <span class="dot" style="background:${tagColors[i % tagColors.length]}"></span>
-        ${escapeHTML(tag)}
-      </span>
-      <span class="badge">${count}</span>
-    `;
-    makeA11yButton(el, `Filtrer par tag ${tag}`);
-    el.addEventListener('click', () => setFilter(tag));
-    list.appendChild(el);
+// ---- Cadran des tonalités ----
+// Construit une fois ; chaque rendu ne change que l'état des cases, le foyer y reste.
+function buildDial() {
+  const dial = $('#key-dial');
+  dial.innerHTML = `<defs>${dialSegments().filter((s) => !s.minor).map(({ fifth }) => `
+    <linearGradient id="dial-${fifth}" data-fifth="${fifth}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="from"/><stop offset="1" class="to"/></linearGradient>`).join('')}</defs>
+    ${dialSegments().map(({ key, fifth, minor, path, x, y }) => `
+    <g class="seg${minor ? ' minor' : ''}" data-key="${key}" data-fifth="${fifth}"><path d="${path}" style="--lit:url(#dial-${fifth})"/><text x="${x}" y="${y}" dy=".36em">${key}</text></g>`).join('')}
+    <g class="hub" aria-hidden="true"><circle r="40"/><text class="name" y="-2"></text><text class="sub" y="14"></text></g>`;
+
+  dial.addEventListener('click', (e) => {
+    const seg = e.target.closest('.seg[role]');
+    if (seg) pickKey(seg.dataset.key);
+    else if (e.target.closest('.hub') && state.keyFilter) pickKey(state.keyFilter);
+  });
+  // Un seul arrêt de tabulation ; les flèches font le tour des cases allumées. Entrée et
+  // Espace sont traités ici : le relais général appelle .click(), que SVG n'a pas.
+  dial.addEventListener('keydown', (e) => {
+    const lit = [...dial.querySelectorAll('.seg[role]')];
+    const at = lit.indexOf(e.target.closest('.seg'));
+    if (at < 0) return;
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (e.key === 'Enter' || e.key === ' ') pickKey(lit[at].dataset.key);
+    else if (step) {
+      const next = lit[(at + step + lit.length) % lit.length];
+      lit[at].setAttribute('tabindex', '-1');
+      next.setAttribute('tabindex', '0');
+      next.focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
   });
 }
 
-// Barre alphabet
-function renderAlphaBar(songs) {
-  const letters = new Set(songs.map((s) => (s.title || '?')[0].toUpperCase()));
-  const bar = $('#alpha-bar');
-  bar.innerHTML = '';
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((l) => {
-    const a = document.createElement('a');
-    a.textContent = l;
-    if (!letters.has(l)) {
-      // Issue 15 — lettre sans morceau : repère visuel seul (pas de href → non
-      // focusable, aria-hidden → pas de tab-stop ni d'annonce parasite).
-      a.setAttribute('aria-hidden', 'true');
-      bar.appendChild(a);
-      return;
+function renderDial(scope) {
+  const counts = new Map();
+  for (const s of scope) {
+    const key = dialKey(keyOf(s.content));
+    if (key) counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const dial = $('#key-dial');
+  const held = dial.contains(document.activeElement);
+  const plural = (n) => `${n || 'aucun'} morceau${n > 1 ? 'x' : ''}`;
+  const lit = [...dial.querySelectorAll('.seg')].filter((seg) => {
+    const { key } = seg.dataset;
+    const n = counts.get(key) || 0;
+    const on = key === state.keyFilter;
+    seg.classList.toggle('lit', n > 0);
+    seg.classList.toggle('on', on);
+    if (!n && !on) {
+      ['role', 'tabindex', 'aria-pressed', 'aria-label'].forEach((a) => seg.removeAttribute(a));
+      seg.setAttribute('aria-hidden', 'true');
+      return false;
     }
-    a.href = '#';
-    a.classList.add('has');
-    a.setAttribute('aria-label', `Aller aux morceaux commençant par ${l}`);
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      // Scroll vers la première carte dont l'initiale correspond
-      const cards = document.querySelectorAll('#song-grid .card');
-      // A11y (Partition Gravée) : même garde que pageBy() — un behavior:'smooth'
-      // explicite prime sur le bloc CSS prefers-reduced-motion.
-      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        ? 'auto' : 'smooth';
-      for (const card of cards) {
-        const title = card.querySelector('.t')?.textContent || '';
-        if (title[0]?.toUpperCase() === l) {
-          card.scrollIntoView({ behavior, block: 'nearest' });
-          break;
-        }
-      }
-    });
-    bar.appendChild(a);
+    seg.removeAttribute('aria-hidden');
+    seg.setAttribute('role', 'button');
+    seg.setAttribute('aria-pressed', String(on));
+    seg.setAttribute('aria-label', `${key}, ${plural(n)}`);
+    return true;
   });
+  const stop = lit.find((seg) => seg === document.activeElement)
+    || lit.find((seg) => seg.classList.contains('on')) || lit[0];
+  lit.forEach((seg) => seg.setAttribute('tabindex', seg === stop ? '0' : '-1'));
+  // La case qui tenait le foyer vient de s'éteindre : il passe à une case allumée.
+  if (held && stop !== document.activeElement) (stop || $('#lib-title')).focus();
+  dial.classList.toggle('filtered', !!state.keyFilter);
+  dial.querySelector('.name').textContent = state.keyFilter || 'Toutes';
+  dial.querySelector('.sub').textContent = state.keyFilter ? plural(counts.get(state.keyFilter)) : 'tonalités';
+}
+
+// Toucher la tonalité déjà choisie rend toutes les autres.
+function pickKey(key) {
+  state.keyFilter = state.keyFilter === key ? '' : key;
+  reselect();
+  // Ici plutôt que dans setupDrawer() : au clavier il n'y a pas de clic, et une case qui
+  // s'éteint n'est déjà plus un bouton quand le tiroir la regarde.
+  if (document.body.classList.contains('drawer-open')) { focusDrawerToggle(); closeDrawer(); }
+}
+
+// Barre alphabet : les lettres du titre, ou de l'artiste quand il range la liste.
+// Elle disparaît quand la liste suit les dates : elle n'y mènerait nulle part.
+function renderAlphaBar(songs, field) {
+  const bar = $('#alpha-bar');
+  bar.hidden = !field || !songs.length;
+  const present = new Set(field ? songs.map((s) => letterOf(s[field])) : []);
+  const what = field === 'artist' ? 'artistes' : 'titres';
+  bar.innerHTML = ALPHABET.map((l) => {
+    if (present.has(l)) {
+      const goal = l === '#' ? `autres ${what}` : `${what} en ${l}`;
+      return `<button type="button" data-letter="${l}" aria-label="Aller aux ${goal}">${l}</button>`;
+    }
+    // Issue 15 — lettre sans morceau : repère visuel seul, muet pour les lecteurs d'écran.
+    return l === '#' ? '' : `<span aria-hidden="true">${l}</span>`;
+  }).join('');
+}
+
+function onAlphaClick(e) {
+  const letter = e.target.closest('button')?.dataset.letter;
+  if (!letter) return;
+  // A11y (Partition Gravée) : même garde que pageBy() — un behavior:'smooth'
+  // explicite prime sur le bloc CSS prefers-reduced-motion.
+  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  const goal = [...document.querySelectorAll('#song-grid [data-letter]')].find((el) => el.dataset.letter === letter);
+  if (state.libView !== 'index') {
+    goal.scrollIntoView({ behavior, block: 'start' });
+    return;
+  }
+  // Une longue lettre commence au bas d'une colonne et finit en haut de l'autre. Son
+  // cadre part alors du haut de la planche : on descend assez pour que la lettrine et
+  // son premier titre soient à l'écran.
+  const scroller = $('.grid-scroll');
+  const { top } = scroller.getBoundingClientRect();
+  const start = goal.getBoundingClientRect().top - top - 18;
+  const firstTitle = goal.querySelector('.entry').getBoundingClientRect().bottom - top - scroller.clientHeight + 8;
+  const by = Math.max(start, firstTitle);
+  // Au-delà de deux écrans, d'un coup : le trajet durait plus que l'éclairage de la lettre.
+  scroller.scrollBy({ top: by, behavior: Math.abs(by) > 2 * scroller.clientHeight ? 'auto' : behavior });
+  // La lettre arrive dans l'une des deux colonnes : elle se signale.
+  goal.classList.add('found');
 }
 
 // Changement de filtre sidebar
 function setFilter(filter) {
   state.filter = filter;
   // Issue 7 — exposer le filtre courant aux lecteurs d'écran (pas que la classe).
-  document.querySelectorAll('.nav-item[data-filter]').forEach((el) => {
+  document.querySelectorAll('#lib-sidebar [data-filter]').forEach((el) => {
     const on = el.dataset.filter === filter;
     el.classList.toggle('active', on);
     el.setAttribute('aria-pressed', String(on));
@@ -1522,7 +1539,8 @@ function closeReader(opts = {}) {
     $('#reader-content').classList.remove('two-col', 'no-chords', 'set-end');
     $('#btn-twocol').classList.remove('active');
     $('#btn-twocol').setAttribute('aria-pressed', 'false');
-    showView('library');
+    // Le morceau qu'on referme est le dernier ouvert : une liste rangée par date bouge.
+    showView('library', () => { if (!letterField()) renderLibrary({ animate: false }); });
     opts.afterView?.();
   };
 
@@ -1579,6 +1597,7 @@ function loadReaderPrefs() {
   } catch { /* quota/private mode */ }
   try {
     state.showConductor = localStorage.getItem('musedesk:conductor') !== '0';
+    if (localStorage.getItem('musedesk:libView') === 'index') state.libView = 'index';
   } catch { /* quota/private mode */ }
 }
 
@@ -2072,7 +2091,7 @@ async function updateSetlistPositionBadge() {
 function openSetlistView() {
   // Harden (P0) — c'est ici que « Setlists » devient l'entrée active : elle ne
   // passe plus par setFilter(), qui aurait re-déclenché un rendu de biblio.
-  document.querySelectorAll('.nav-item[data-filter]').forEach((el) => {
+  document.querySelectorAll('#lib-sidebar [data-filter]').forEach((el) => {
     el.classList.remove('active');
     el.setAttribute('aria-pressed', 'false');
   });
@@ -2263,7 +2282,7 @@ async function renderSetlistDetail({ animate = true } = {}) {
         <div class="t">${escapeHTML(song.title)}</div>
         <span class="a">${escapeHTML(song.artist || '')}</span><span class="dots" aria-hidden="true"></span><span class="how">${escapeHTML(how)}</span>
       </div>
-      ${keyPlateHTML(song, key)}
+      ${keyPlateHTML(key)}
       <button type="button" class="row-more" aria-expanded="false" aria-label="Déplacer ou retirer « ${escapeHTML(song.title)} »">${picto('grip')}</button>
       <div class="row-actions">
         <button type="button" class="row-move" data-dir="-1" title="Monter" aria-label="Monter « ${escapeHTML(song.title)} »"${idx === 0 ? ' disabled' : ''}>${picto('up')}<span class="lbl">Monter</span></button>
@@ -2309,11 +2328,11 @@ async function renderSetlistDetail({ animate = true } = {}) {
 const DRAWER_TOGGLE = `<button class="drawer-toggle btn" aria-label="Ouvrir la liste des setlists"
   aria-expanded="false" aria-controls="set-sidebar">☰</button>`;
 
-// Plaque de tonalité aux couleurs du cycle des quintes, comme les pochettes de la
-// bibliothèque (coverStyle). Sans accord dans la grille, la place reste vide.
-function keyPlateHTML(song, key) {
+// Plaque de tonalité aux couleurs du cycle des quintes. Sans accord dans la grille, la
+// place reste vide. `mute` : la ligne dit déjà la tonalité, le lecteur d'écran la passe.
+function keyPlateHTML(key, { mute = false } = {}) {
   return key
-    ? `<span class="key-plate" style="${coverStyle(song.title, key)}">${escapeHTML(key)}</span>`
+    ? `<span class="key-plate"${fifthAttr(key)}${mute ? ' aria-hidden="true"' : ''}>${escapeHTML(key)}</span>`
     : '<span class="key-plate none" aria-hidden="true"></span>';
 }
 
@@ -2336,8 +2355,8 @@ function concertCurveHTML(rows, { animate }) {
     </div>` : rows.length >= MIN_TEMPOS ? `
     <p class="curve-cap">Règle le tempo d'au moins ${MIN_TEMPOS} morceaux pour voir la courbe du concert (${known} sur ${rows.length}).</p>` : '';
   return `<div class="set-curve${animate ? '' : ' no-anim'}">${plot}
-    <div class="curve-keys" aria-hidden="true">${rows.map(({ song, key }) =>
-      `<span${key ? ` style="${coverStyle(song.title, key)}"` : ' class="none"'}><b>${escapeHTML(key || '')}</b></span>`).join('')}</div>
+    <div class="curve-keys" aria-hidden="true">${rows.map(({ key }) =>
+      `<span${fifthAttr(key) || ' class="none"'}><b>${escapeHTML(key || '')}</b></span>`).join('')}</div>
   </div>`;
 }
 
@@ -2582,7 +2601,7 @@ function openPickerDialog(sl) {
           <span class="pi-title">${escapeHTML(song.title)}</span>
           <span class="pi-artist">${escapeHTML(song.artist || '')}</span>
         </span>
-        ${keyPlateHTML(song, keyOf(song.content))}
+        ${keyPlateHTML(keyOf(song.content))}
         ${picto('plus')}
       `;
       // Micro-interaction S3 : « le morceau part au pupitre » (cf. styles.css).
@@ -3786,18 +3805,33 @@ function bindAllEvents() {
 
   $('#lib-search').addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
-    renderLibrary({ animate: false });
+    reselect();
   });
 
   $('#lib-sort').addEventListener('change', (e) => {
     state.sortBy = e.target.value;
-    renderLibrary({ animate: false });
+    reselect();
   });
 
-  // Nav sidebar
-  document.querySelectorAll('.nav-item[data-filter]').forEach((el) => {
-    el.addEventListener('click', () => setFilter(el.dataset.filter));
+  // Nav sidebar (les tags sont reconstruits à chaque rendu : un seul écouteur)
+  $('#lib-sidebar').addEventListener('click', (e) => {
+    const filter = e.target.closest('[data-filter]')?.dataset.filter;
+    if (!filter) return;
+    if (filter === 'all') state.keyFilter = ''; // « Tous les morceaux » les montre vraiment tous
+    // Un tag se retire comme une tonalité, en le retouchant. La tonalité, elle, reste.
+    setFilter(filter === state.filter && filter.startsWith('tag:') ? 'all' : filter);
+    $('.grid-scroll').scrollTop = 0;
   });
+  $('#lib-key').addEventListener('click', () => { pickKey(state.keyFilter); $('#lib-title').focus(); });
+  $('#lib-view').addEventListener('click', (e) => {
+    const view = e.target.closest('button')?.dataset.view;
+    if (!view || view === state.libView) return;
+    state.libView = view;
+    try { localStorage.setItem('musedesk:libView', view); } catch { /* quota/private mode */ }
+    reselect({ animate: true });
+  });
+  $('#song-grid').addEventListener('click', onGridClick);
+  $('#alpha-bar').addEventListener('click', onAlphaClick);
 
   // ---- Lecteur ----
   $('#btn-back').addEventListener('click', () => {
@@ -3946,6 +3980,12 @@ function bindAllEvents() {
   document.addEventListener('animationend', (e) => {
     if (e.animationName === 'lightSweep') e.target.classList.remove('sweep-once');
     if (e.animationName === 'favStamp')   e.target.classList.remove('fav-stamp');
+    if (e.animationName === 'letterFound') e.target.classList.remove('found');
+  });
+  // Ouvrir un morceau cache la liste et annule l'animation : sans ceci, la lettre se
+  // rallumait à chaque retour.
+  document.addEventListener('animationcancel', (e) => {
+    if (e.animationName === 'letterFound') e.target.classList.remove('found');
   });
 
   // Item 2 (Éclat A) : deboss réactif au pointeur — --mx/--my réorientent le

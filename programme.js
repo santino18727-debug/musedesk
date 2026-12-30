@@ -1,6 +1,6 @@
 // programme.js — calculs du programme de concert (vue Setlists).
 // Fonctions pures : aucun DOM, aucune base, aucun effet de bord à l'import.
-import { normalizeBpm } from './drums.js?v=44';
+import { normalizeBpm } from './drums.js?v=45';
 
 // En dessous de trois tempos connus, un trait ne raconte rien : la courbe se cache.
 export const MIN_TEMPOS = 3;
