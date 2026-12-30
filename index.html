@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <title>MuseDesk</title>
-  <link rel="stylesheet" href="./styles.css?v=47" />
+  <link rel="stylesheet" href="./styles.css?v=48" />
   <!-- Audit A11y — le voile d'ouverture (#boot-veil, z-index 95, background
        OPAQUE) n'est retiré du DOM que par playBootSequence(). Sans scripts il
        reste en place et recouvre INTÉGRALEMENT le <noscript> du body, qui est
@@ -343,13 +343,13 @@
            avec le texte. Purement visuels, le clic est lu par #reader-content. -->
       <div class="tap l" aria-hidden="true">‹</div>
       <div class="tap r" aria-hidden="true">›</div>
-      <!-- « Le Conducteur » : plan du morceau + doigtés, rempli par renderConductor().
-           Affiché seulement sur écran large, une colonne (cf. styles.css). -->
       <!-- Avancement dans le morceau : hors de la grille, sinon il part avec la première
            page en deux colonnes. Renfort visuel du défilement, jamais annoncé. -->
       <div class="reader-rail" aria-hidden="true"><div class="reader-rail-fill"></div></div>
       <!-- Suiveur : le morceau d'après, pour préparer son capo pendant la fin de celui-ci. -->
       <div id="follower-next" class="follower-next" hidden></div>
+      <!-- « Le Conducteur » : plan du morceau + doigtés, rempli par renderConductor().
+           Affiché seulement sur écran large, une colonne (cf. styles.css). -->
       <aside id="conductor" class="conductor" aria-label="Plan du morceau et accords">
         <div class="conductor-part" id="conductor-plan">
           <h2>Plan du morceau</h2>
@@ -760,6 +760,6 @@
   <!-- Lib QR (kazuhikoarase/qrcode-generator, MIT) — script CLASSIQUE volontairement
        (pas module) : expose le global `qrcode` attendu par renderPupitreQR. Charger AVANT app.js. -->
   <script src="./vendor/qrcode.min.js"></script>
-  <script type="module" src="./app.js?v=47"></script>
+  <script type="module" src="./app.js?v=48"></script>
 </body>
 </html>

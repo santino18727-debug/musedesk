@@ -20,8 +20,8 @@ branché sur une TV. Application mono-utilisateur, données locales, un seul mai
 **À lire avant tout changement touchant un module `.js`.**
 
 Les modules ES sont versionnés **à la main** dans leurs imports : `import … from './db.js?v=25'`.
-Cette version est **dupliquée dans 9 fichiers** — `index.html`, `app.js`, `sync.js`,
-`fsprovider.js`, `live.js`, `db.js`, `parser.js`, `pdfimport.js`, `sw.js`.
+Cette version est **dupliquée** dans `index.html` et dans les modules `.js` de la racine qui
+en importent d'autres (`grep -l '?v=' index.html *.js` en donne la liste). Jamais dans un test.
 
 Si une seule occurrence diverge, le navigateur charge **deux instances du même module** — donc
 deux connexions IndexedDB concurrentes, et une corruption silencieuse des données.
@@ -31,7 +31,7 @@ déploiement avant la casse. **Ce test n'est pas une formalité : c'est le garde
 
 La règle, à chaque modification d'un module :
 
-1. Incrémenter le `?v=N` **partout en même temps**, dans les 9 fichiers.
+1. Incrémenter le `?v=N` **partout en même temps**, dans tous ces fichiers.
 2. Incrémenter aussi `const CACHE = 'musedesk-vNN'` en tête de `sw.js` — **compteur distinct**,
    il ne suit pas la même numérotation que `?v=` (aujourd'hui `?v=25` et `musedesk-v31`).
 3. Lancer `node --test` avant de committer.
@@ -66,7 +66,7 @@ choix — **lis-les avant de modifier**, ils contiennent le raisonnement.
 
 | Fichier | Rôle |
 |---|---|
-| `app.js` | Orchestration complète et rendu. ~3 600 lignes — le gros du produit. |
+| `app.js` | Orchestration complète et rendu. ~4 800 lignes — le gros du produit. |
 | `db.js` | Persistance locale IndexedDB, sans librairie |
 | `chords.js` | Doigtés de guitare, notes vérifiées par `chords.test.js` |
 | `parser.js` | Parse ChordPro inline **et** Ultimate Guitar (accords au-dessus des paroles) |
@@ -130,8 +130,8 @@ gaspillé.
 
 ## Avant d'ouvrir une PR
 
-1. `node --test` passe — les trois fichiers de test, y compris `version-consistency.test.js`.
-2. Les `?v=` sont cohérents dans les 9 fichiers, et `CACHE` de `sw.js` a été bumpé.
+1. `node --test` passe — tous les fichiers de test, y compris `version-consistency.test.js`.
+2. Les `?v=` sont cohérents partout, et `CACHE` de `sw.js` a été bumpé.
 3. Aucune dépendance ajoutée : `package.json` reste sans `dependencies`.
 4. `git diff` ne contient ni token, ni secret, ni chemin absolu commençant par `/`.
 5. Message de commit en français, sans accents, avec un préfixe de l'historique.

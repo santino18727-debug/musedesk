@@ -1,23 +1,23 @@
 // app.js — Orchestration complète de MuseDesk
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
-import * as db from './db.js?v=47';
-import { renderSongHTML, sheetSummary, sourceLines, detectKey, transposeChord, parseSong, isChord, foldText } from './parser.js?v=47';
-import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=47';
-import { LocalFolderProvider } from './fsprovider.js?v=47';
-import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=47';
-import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=47';
-import * as live from './live.js?v=47';
-import { findChord, barreSpan } from './chords.js?v=47';
+import * as db from './db.js?v=48';
+import { renderSongHTML, sheetSummary, sourceLines, detectKey, transposeChord, parseSong, chordsIn, isChord, foldText } from './parser.js?v=48';
+import { initSync, syncNow, syncErrorText, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=48';
+import { LocalFolderProvider } from './fsprovider.js?v=48';
+import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=48';
+import { extractChordSheetFromPDF } from './pdfimport.js?v=48';
+import * as live from './live.js?v=48';
+import { findChord, barreSpan } from './chords.js?v=48';
 import { DRUM_STYLES, normalizeDrums, normalizeBpm, bpmFromTaps, generateBar, pickSample, beatsPerBar, KIT_SAMPLES,
-  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=47';
-import { tempoCurve, durationLabel, dropIndex, MIN_TEMPOS } from './programme.js?v=47';
-import { fifthOf, dialKey, dialSegments, ALPHABET, letterOf, sortByLetter, plates } from './bibliotheque.js?v=47';
-import { createDrumPlayer } from './drumplayer.js?v=47';
-import { parseMidi, buildDrumTrack } from './midi.js?v=47';
-import { findMidi } from './midisearch.js?v=47';
-import { fetchSongBpm } from './getsongbpm.js?v=47';
-import { fetchReccoBpm } from './reccobeats.js?v=47';
+  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=48';
+import { tempoCurve, durationLabel, dropIndex, neighbours, programmeKey, MIN_TEMPOS } from './programme.js?v=48';
+import { FIFTHS, fifthOf, dialKey, dialSegments, ALPHABET, compareFr, letterOf, sortByLetter, plates } from './bibliotheque.js?v=48';
+import { createDrumPlayer } from './drumplayer.js?v=48';
+import { parseMidi, buildDrumTrack } from './midi.js?v=48';
+import { findMidi } from './midisearch.js?v=48';
+import { fetchSongBpm } from './getsongbpm.js?v=48';
+import { fetchReccoBpm } from './reccobeats.js?v=48';
 
 // ============================================================
 // ÉTAT APPLICATIF
@@ -62,19 +62,26 @@ const state = {
 // MODE PUPITRE (multijoueur live leader→followers) — état + adaptateurs
 // ============================================================
 const pupitre = {
-  active: false,          // session live en cours (leader OU follower)
-  role: null,             // 'leader' | 'follower'
-  memSongs: null,         // {songId: song} en mémoire (follower, hors IndexedDB)
-  memSetlist: null,       // setlist reçue (follower)
-  peers: 0,               // nb followers connectés (vu côté leader)
-  joinUrl: null,          // P2 : lien de session mémorisé tant que le leader diffuse
-                          //      (réaffiché à la réouverture SANS recréer de session)
-  shared: null,           // dernier { setlist, songs } envoyé aux pupitres (leader)
-  refused: false,         // le relais a fermé la session pour de bon : lien mort
   _scrollTimer: null,     // throttle scroll leader
-  applyingRemote: false,  // true pendant l'application d'un state distant (anti-boucle)
+  _lastStatus: null,      // dernier état annoncé par la liaison, et son code d'erreur : ils
+  _lastCode: undefined,   //   survivent à la session, le motif d'un refus reste affiché
 };
-const isFollower = () => pupitre.active && pupitre.role === 'follower';
+// Tout ce qui appartient à UNE session, remis à neuf d'un seul endroit.
+function resetPupitre(role = null) {
+  Object.assign(pupitre, {
+    role,                 // 'leader' | 'follower', null hors session
+    memSongs: null,       // {songId: song} en mémoire (follower, hors IndexedDB)
+    memSetlist: null,     // setlist reçue (follower)
+    peers: 0,             // nb followers connectés (vu côté leader)
+    joinUrl: null,        // P2 : lien de session mémorisé tant que le leader diffuse
+                          //      (réaffiché à la réouverture SANS recréer de session)
+    shared: null,         // dernier { setlist, songs } envoyé aux pupitres (leader)
+    refused: false,       // le relais a fermé la session pour de bon : lien mort
+  });
+}
+resetPupitre();
+const isFollower = () => pupitre.role === 'follower';
+const isLeader = () => pupitre.role === 'leader';
 
 // Adaptateur : en mode follower on lit le morceau depuis le snapshot mémoire,
 // jamais dans IndexedDB (données de session éphémères). Sinon db.getSong normal.
@@ -89,22 +96,43 @@ async function getSetlistForRender(setlistId) {
   return sl && { ...sl, songIds: playableIds(sl) };
 }
 
+// Morceaux du programme en cours, dans l'ordre : celui du meneur chez le suiveur, la
+// setlist jouée sinon. Vide hors setlist.
+function currentProgramme() {
+  if (isFollower()) return pupitre.memSetlist?.songIds || [];
+  return state.concertMode ? playableIds(currentSetlist()) : [];
+}
+
 // Morceaux d'une setlist qui existent dans la bibliothèque. Une synchro peut laisser
 // l'identifiant d'un morceau effacé ailleurs : en concert il ouvrait un écran vide,
 // et le compteur annonçait un morceau de trop. L'enregistrement, lui, reste intact.
 // Une seule fois chacun : d'anciennes versions ont pu enregistrer deux fois le même.
 function playableIds(sl) {
-  return [...new Set(sl?.songIds)].filter((id) => state.songs.some((s) => s.id === id));
+  const known = new Set(state.songs.map((s) => s.id));
+  return [...new Set(sl?.songIds)].filter((id) => known.has(id));
+}
+const currentSetlist = () => state.setlists.find((s) => s.id === state.currentSetlistId);
+// Transposition et capo d'un morceau dans une setlist, 0 et 0 sans réglage enregistré.
+function tuningOf(sl, songId) {
+  const { semitones, capo } = sl?.overrides?.[songId] || {};
+  return { semitones: semitones || 0, capo: capo || 0 };
 }
 
 // ============================================================
 // RACCOURCIS DOM
 // ============================================================
 const $ = (sel) => document.querySelector(sel);
+// Zone d'annonce : réécrite à l'identique, le lecteur d'écran la relirait.
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+// Relu à chaque geste : le réglage peut changer pendant que l'app est ouverte.
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// « 1 morceau », « 3 morceaux ».
+const countOf = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 // Pictogramme au trait, tiré des symboles #ico-… d'index.html. Toujours décoratif :
 // le bouton qui le porte dit son action en toutes lettres (texte ou aria-label).
-const countOf = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 const picto = (name) => `<svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-${name}"/></svg>`;
+// Illustration gravée d'un état vide, tirée des symboles #illu-….
+const illu = (name) => `<svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-${name}"/></svg>`;
 
 // Mémoïsation de detectKey : parseSong est coûteux et était rappelé pour
 // CHAQUE carte à CHAQUE frappe de recherche / re-render. Le contenu est la clé.
@@ -124,14 +152,7 @@ function keyOf(content) {
 const _chordsCache = new Map();
 function chordsOf(content) {
   if (_chordsCache.has(content)) return _chordsCache.get(content);
-  const seen = new Set();
-  for (const item of parseSong(content)) {
-    if (item.type !== 'line') continue;
-    for (const seg of item.segments) {
-      if (seg.chord && isChord(seg.chord)) seen.add(seg.chord.toLowerCase());
-    }
-  }
-  const list = [...seen];
+  const list = [...new Set([...chordsIn(parseSong(content))].map((chord) => chord.toLowerCase()))];
   _chordsCache.set(content, list);
   return list;
 }
@@ -310,10 +331,9 @@ async function boot() {
 function playBootSequence() {
   const veil = $('#boot-veil');
   if (!veil) return;
-  let already = false, reduced = false;
+  let already = false;
   try { already = !!sessionStorage.getItem('md-boot-played'); } catch { /* privé/quota : rejoue, tant pis */ }
-  try { reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { /* pas de garde-fou dispo */ }
-  if (already || reduced) { veil.remove(); return; }
+  if (already || reducedMotion()) { veil.remove(); return; }
   try { sessionStorage.setItem('md-boot-played', '1'); } catch { /* non bloquant */ }
   // 1ère carte de la grille (ou l'illustration d'état vide, qui a déjà son
   // propre tracé G4 — cf. styles.css .empty-illu .illu-main) reçoit le sceau.
@@ -325,15 +345,15 @@ function playBootSequence() {
   // le mot se trace d'abord (.06+.42=.48s), PUIS l'iris s'ouvre (.64s) =
   // 1.12s, + petite marge pour ne jamais retirer le voile en cours
   // d'animation (à l'ancien 900ms, l'iris n'aurait été qu'à mi-course).
-  setTimeout(() => veil.remove(), 1150);
+  // Le sceau s'en va aussi : laissé sur le titre, il se rejouerait à chaque retour du Lecteur.
+  setTimeout(() => { veil.remove(); firstTitle?.classList.remove('boot-seal'); }, 1150);
 }
 
 // Détecte un lien #join=… et bascule l'app en mode follower (lecture seule).
 async function maybeStartFollower() {
   const token = live.getJoinToken();
   if (!token || !live.isRelayConfigured()) return;
-  pupitre.active = true;
-  pupitre.role = 'follower';
+  resetPupitre('follower');
   document.body.classList.add('pupitre-follower');
   showFollowerBanner('connecting');
   try {
@@ -358,30 +378,25 @@ async function maybeStartFollower() {
 }
 
 // --- Mode Pupitre : démarrage d'une session LEADER + QR -------------------
-async function buildCurrentSnapshot() {
+// Lu en mémoire, d'un trait : c'est elle que needsSnapshot relit pour savoir quoi renvoyer.
+function buildCurrentSnapshot() {
+  const { current } = state;
   // Cas normal : le morceau courant appartient à la setlist partagée → on envoie
   // la setlist + le contenu de TOUS ses morceaux (le follower n'a pas la base).
-  const sl = state.currentSetlistId ? await getSetlistForRender(state.currentSetlistId) : null;
-  if (sl && sl.songIds.length &&
-      state.current && sl.songIds.includes(state.current.id)) {
-    const songs = {};
-    for (const id of sl.songIds) {
-      const s = await db.getSong(id);
-      if (s) songs[id] = s;
-    }
-    return { setlist: sl, songs };
+  const sl = currentSetlist();
+  const songIds = playableIds(sl);
+  if (songIds.includes(current.id)) {
+    const byId = new Map(state.songs.map((s) => [s.id, s]));
+    byId.set(current.id, current); // le contenu affiché fait foi
+    return { setlist: { ...sl, songIds }, songs: Object.fromEntries(songIds.map((id) => [id, byId.get(id)])) };
   }
   // P3 — hors setlist (ou morceau courant absent de la setlist courante) :
   // partager le morceau courant SEUL (pseudo-setlist mono) plutôt que de laisser
   // le follower « live » sur un écran vide. id '_solo' ne collisionne pas (uuids).
-  if (state.current) {
-    const song = state.current;
-    return {
-      setlist: { id: '_solo', name: song.title, songIds: [song.id], overrides: {} },
-      songs: { [song.id]: song },
-    };
-  }
-  return null;
+  return {
+    setlist: { id: '_solo', name: current.title, songIds: [current.id], overrides: {} },
+    songs: { [current.id]: current },
+  };
 }
 
 // P2 — met à jour le statut de session à la fois dans le dialogue ET sur le
@@ -390,19 +405,17 @@ async function buildCurrentSnapshot() {
 function updatePupitreStatus(st, code) {
   pupitre._lastStatus = st;
   pupitre._lastCode = code;
-  if (st === 'error' && pupitre.joinUrl && isRefusal(code)) {
+  if (st === 'error' && pupitre.joinUrl && live.isRefusal(code)) {
     pupitre.refused = true;
     showPupitreLink();
   }
-  showPupitreState();
-  updateBtnPupitreIndicator();
+  refreshPupitreUI();
   // De retour après une coupure : les pupitres n'ont reçu que la setlist, pas les
   // changements faits entre-temps. On leur redonne la position courante.
-  if (st === 'live' && pupitre.joinUrl && pupitre.role === 'leader') pushLiveStateNow();
+  if (st === 'live' && pupitre.joinUrl) pushLiveStateNow();
 }
-// Refus définitif du relais (live.js ne se reconnecte pas), par opposition aux
-// erreurs passagères d'une reconnexion.
-const isRefusal = (code) => code === 'payload-too-large' || String(code).startsWith('ws-policy-');
+// La fenêtre et le bouton de la barre d'outils disent toujours la même chose.
+function refreshPupitreUI() { showPupitreState(); updateBtnPupitreIndicator(); }
 // La diffusion est-elle interrompue ? Le compteur et le bouton ne doivent alors
 // plus annoncer des pupitres « connectés » : ils ne reçoivent plus rien.
 function isPupitreCut() {
@@ -415,13 +428,13 @@ function pupitreWords() {
   if (st === 'live') {
     const solo = shared?.setlist.id === '_solo';
     return [
-      n ? `${n} pupitre${n > 1 ? 's' : ''} te ${n > 1 ? 'suivent' : 'suit'}` : 'En attente du premier pupitre',
+      n ? countOf(n, 'pupitre te suit', 'pupitres te suivent') : 'En attente du premier pupitre',
       solo ? 'Tu partages ce morceau seul. Démarre le concert depuis une setlist pour enchaîner les morceaux.'
         : shared ? `Programme partagé : « ${shared.setlist.name} ».` : '',
     ];
   }
   if (st === 'offline' && joinUrl) return ['Liaison coupée', `${stale} Nouvel essai en cours…`];
-  if (st === 'offline') return ['Relais injoignable', `Vérifie la connexion de ta tablette${pupitre.active ? '. Nouvel essai en cours…' : ', puis réessaie.'}`];
+  if (st === 'offline') return ['Relais injoignable', `Vérifie la connexion de ta tablette${pupitre.role ? '. Nouvel essai en cours…' : ', puis réessaie.'}`];
   if (st === 'error') return [translateLiveError(code), joinUrl ? stale : ''];
   return ['Connexion…', ''];
 }
@@ -429,10 +442,9 @@ const STANDS_MAX = 8; // deux rangées ; au-delà, la dernière case dit combien
 function showPupitreState() {
   const [head, note] = pupitreWords();
   const cut = isPupitreCut();
-  // Réécrire le même texte le ferait relire à chaque pupitre qui arrive.
-  if ($('#pupitre-status').textContent !== head) $('#pupitre-status').textContent = head;
+  setText($('#pupitre-status'), head);
   $('#pupitre-status').classList.toggle('cut', cut);
-  if ($('#pupitre-note').textContent !== note) $('#pupitre-note').textContent = note;
+  setText($('#pupitre-note'), note);
   // Une petite case par pupitre, allumée ; la suivante attend, en pointillés.
   const n = pupitre.joinUrl ? pupitre.peers : 0;
   const box = $('#pupitre-stands');
@@ -445,7 +457,7 @@ function showPupitreState() {
   // Chaque bouton n'est là que s'il peut servir. Celui qui s'efface rend son foyer.
   const gone = {
     '#pupitre-copy': !pupitre.joinUrl || pupitre.refused,
-    '#pupitre-end': !pupitre.active, // aussi pendant l'attente : sinon la session s'ouvre toute seule
+    '#pupitre-end': !pupitre.role, // aussi pendant l'attente : sinon la session s'ouvre toute seule
     '#pupitre-retry': !cut || (!!pupitre.joinUrl && !pupitre.refused), // coupée, elle revient seule
   };
   for (const [id, hide] of Object.entries(gone)) {
@@ -456,19 +468,18 @@ function showPupitreState() {
 function updatePupitrePeers(n) {
   const prev = pupitre.peers;
   pupitre.peers = n;
-  showPupitreState();
-  updateBtnPupitreIndicator();
+  refreshPupitreUI();
   // Vérifié en E2E contre le vrai relais : celui-ci rejoue le SNAPSHOT au
   // retardataire mais PAS le dernier state → il resterait bloqué à la position
   // par défaut jusqu'au prochain geste du leader. Quand un peer rejoint (n monte),
   // on re-pousse la position courante pour le rattraper immédiatement.
-  if (n > prev && pupitre.active && pupitre.role === 'leader') pushLiveStateNow();
+  if (n > prev) pushLiveStateNow();
 }
 // F4 — reflète l'état de diffusion sur le bouton toolbar (classe .active + compteur peers).
 function updateBtnPupitreIndicator() {
   const bp = $('#btn-pupitre');
   if (!bp) return;
-  const leaderLive = pupitre.active && pupitre.role === 'leader' && !!pupitre.joinUrl;
+  const leaderLive = isLeader() && !!pupitre.joinUrl;
   const cut = leaderLive && isPupitreCut();
   bp.classList.toggle('active', leaderLive && !cut);
   bp.classList.toggle('pupitre-offline', cut);
@@ -479,7 +490,7 @@ function updateBtnPupitreIndicator() {
   } else if (leaderLive) {
     const n = pupitre.peers;
     label.textContent = `En direct${n > 0 ? ` · ${n}` : ''}`;
-    bp.setAttribute('aria-label', `Session Pupitre active — ${n} pupitre${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}. Ouvrir le panneau.`);
+    bp.setAttribute('aria-label', `Session Pupitre active — ${countOf(n, 'pupitre connecté', 'pupitres connectés')}. Ouvrir le panneau.`);
   } else {
     label.textContent = 'Mode Pupitre';
     bp.removeAttribute('aria-label');
@@ -490,14 +501,9 @@ function updateBtnPupitreIndicator() {
 // conservé) : rouvrir le dialogue pour un retardataire ne régénère plus le QR et
 // ne casse plus les followers déjà connectés (F2).
 async function ensurePupitreSession() {
-  if (!live.isRelayConfigured()) return false;
-  if (pupitre.active && pupitre.role === 'leader' && pupitre.joinUrl && !pupitre.refused) return true; // déjà en cours
-  pupitre.active = true;
-  pupitre.role = 'leader';
-  pupitre.joinUrl = null;
-  pupitre.shared = null; // nouvelle session : rien de ce que l'ancienne a reçu ne compte
-  pupitre.refused = false;
-  pupitre.peers = 0;
+  if (!live.isRelayConfigured()) return;
+  if (isLeader() && pupitre.joinUrl && !pupitre.refused) return; // déjà en cours
+  resetPupitre('leader'); // rien de ce qu'une ancienne session a reçu ne compte
   updatePupitreStatus('connecting');
   try {
     const { joinUrl } = await live.createSession({
@@ -506,21 +512,17 @@ async function ensurePupitreSession() {
       onError:  (code) => updatePupitreStatus('error', code),
     });
     pupitre.joinUrl = joinUrl;
-    await shareSnapshot();
     pushLiveStateNow();
-    showPupitreState();
-    updateBtnPupitreIndicator();
-    return true;
+    refreshPupitreUI();
   } catch (err) {
     console.warn('[pupitre] createSession failed:', err);
     // Sans fermeture, live.js continuerait d'essayer et ouvrirait une session dont
     // l'application ne saurait rien.
     live.close();
-    pupitre.active = false; pupitre.role = null; pupitre.joinUrl = null;
+    resetPupitre();
     // Le relais a répondu par un refus : son motif, déjà affiché, reste à l'écran.
     if (pupitre._lastStatus !== 'error') updatePupitreStatus('offline');
-    else { showPupitreState(); updateBtnPupitreIndicator(); }
-    return false;
+    else refreshPupitreUI();
   }
 }
 
@@ -550,18 +552,13 @@ function showPupitreLink() {
     box.removeAttribute('role'); // rien à scanner : ne pas annoncer de code
     box.removeAttribute('aria-label');
   }
-  showPupitreState();
+  refreshPupitreUI();
 }
 
 // P2 — termine proprement la session leader et remet le bouton à l'état repos.
 function endPupitreSession() {
   live.close();
-  pupitre.active = false;
-  pupitre.role = null;
-  pupitre.joinUrl = null;
-  pupitre.peers = 0;
-  pupitre.shared = null;
-  pupitre.refused = false;
+  resetPupitre();
   pupitre._lastStatus = null;
   updateBtnPupitreIndicator();
 }
@@ -603,8 +600,7 @@ function translateLiveError(code) {
     'payload-too-large': 'Setlist trop volumineuse pour être partagée',
     'relay-not-configured': 'Relais non configuré',
   };
-  return errorFR[code]
-    || (String(code).startsWith('ws-policy-') ? 'Connexion refusée par le relais' : 'Erreur de connexion');
+  return errorFR[code] || (live.isRefusal(code) ? 'Connexion refusée par le relais' : 'Erreur de connexion');
 }
 
 // Dit au suiveur où il en est. Dans le Lecteur, l'état tient dans la barre d'outils ; le
@@ -621,7 +617,7 @@ function showFollowerBanner(status) {
   document.querySelectorAll('.follower-state').forEach((el) => {
     el.className = `follower-state ${tone}`;
     el.title = status.startsWith('error:') ? status.slice(6) : ''; // code technique, au survol
-    if (el.textContent !== label) el.textContent = label;
+    setText(el, label);
   });
   $('#follower-banner').hidden = !viewReader.hidden;
 }
@@ -640,7 +636,7 @@ function refreshFollowedSong() {
 // Place du morceau dans le programme reçu, et celui qui vient après : de quoi préparer
 // son capo pendant la fin de l'autre.
 function followPosition() {
-  const ids = pupitre.memSetlist?.songIds || [];
+  const ids = currentProgramme();
   const at = ids.indexOf(state.current?.id);
   state.concertIndex = Math.max(0, at);
   updateSetlistPositionBadge();
@@ -652,7 +648,7 @@ function followPosition() {
     box.innerHTML = `<span class="nx-label">${at < ids.length - 1 ? 'Ensuite, un autre morceau' : 'Dernier morceau du programme'}</span>`;
     return;
   }
-  const { semitones = 0, capo = 0 } = (pupitre.memSetlist.overrides || {})[next.id] || {};
+  const { semitones, capo } = tuningOf(pupitre.memSetlist, next.id);
   const key = keyOf(next.content);
   box.innerHTML = `<span class="nx-label">Ensuite</span>
     <span class="nx-song"><b>${escapeHTML(next.title)}</b> <span>${escapeHTML(next.artist || '')}</span></span>
@@ -664,10 +660,7 @@ function followPosition() {
 // bibliothèque (les données locales du follower n'ont jamais été touchées).
 function leaveFollowerMode() {
   live.close();
-  pupitre.active = false;
-  pupitre.role = null;
-  pupitre.memSongs = null;
-  pupitre.memSetlist = null;
+  resetPupitre();
   document.body.classList.remove('pupitre-follower');
   history.replaceState(null, '', location.pathname + location.search);
   state.currentSetlistId = null;
@@ -744,7 +737,7 @@ function showViewInner(name) {
   const view = name === 'library' ? viewLibrary : name === 'reader' ? viewReader : viewSetlist;
   const h = view && view.querySelector('h1');
   if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
-  closeDrawer(); // M12 : changer de vue ferme le tiroir mobile s'il était ouvert
+  setDrawer(false); // M12 : changer de vue ferme le tiroir mobile, sans reprendre le foyer au h1
 }
 
 // Boucle Atelier (Éclat B) — item 1 : View Transitions sur la bascule de vue.
@@ -805,26 +798,28 @@ function setDrawer(open) {
   document.body.classList.toggle('drawer-open', open);
   document.querySelectorAll('.drawer-toggle').forEach((b) => b.setAttribute('aria-expanded', String(open)));
 }
-function closeDrawer() { setDrawer(false); }
-// Le tiroir replié est en visibility:hidden : le foyer qu'il tenait revient au bouton ☰.
 function focusDrawerToggle() { document.querySelector('.view:not([hidden]) .drawer-toggle')?.focus(); }
+// Le tiroir replié est en visibility:hidden : le foyer qu'il tenait revient au bouton ☰.
+function closeDrawer() {
+  if (!document.body.classList.contains('drawer-open')) return;
+  focusDrawerToggle();
+  setDrawer(false);
+}
 function setupDrawer() {
   // Délégation : couvre le hamburger biblio (statique) ET celui de la vue setlist
   // (généré dans le detail-head). Un seul handler, pas de double-toggle.
   document.body.addEventListener('click', (e) => {
     if (e.target.closest('.drawer-toggle')) setDrawer(!document.body.classList.contains('drawer-open'));
   });
-  $('#drawer-backdrop')?.addEventListener('click', closeDrawer);
+  $('#drawer-backdrop')?.addEventListener('click', () => setDrawer(false)); // l'appui a déjà retiré le foyer du tiroir
   // Escape ferme le tiroir en priorité (capture avant les autres handlers Escape).
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.body.classList.contains('drawer-open')) { e.stopPropagation(); closeDrawer(); focusDrawerToggle(); }
+    if (e.key === 'Escape' && document.body.classList.contains('drawer-open')) { e.stopPropagation(); closeDrawer(); }
   }, true);
   // Cliquer une action dans une sidebar ferme le tiroir (on a navigué).
   ['#lib-sidebar', '#set-sidebar'].forEach((sel) => {
     document.querySelector(sel)?.addEventListener('click', (e) => {
-      if (!e.target.closest('.nav-item, .chip, .btn, .set-item, .back')) return;
-      if (document.body.classList.contains('drawer-open')) focusDrawerToggle();
-      closeDrawer();
+      if (e.target.closest('.nav-item, .chip, .btn, .set-item, .back')) closeDrawer();
     });
   });
 }
@@ -841,7 +836,7 @@ const recencyOf = (s) => s.lastOpenedAt || s.updatedAt || '';
 // Morceaux retenus par la barre latérale et la recherche, sans la tonalité : c'est ce
 // que compte le cadran, qui n'allume que les cases où il reste quelque chose à jouer.
 function songsInScope() {
-  let list = [...state.songs];
+  let list = state.songs; // jamais modifiée sur place : filtres et tris rendent des copies
 
   // Filtre sidebar
   if (state.filter === 'favorites') {
@@ -911,7 +906,7 @@ function renderLibrary({ animate = true } = {}) {
   document.querySelectorAll('#lib-view button').forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.view === state.libView)));
 
-  renderGrid(songs, { libraryEmpty: state.songs.length === 0, animate, field });
+  renderGrid(songs, { animate, field });
   renderTagList();
   renderDial(scope);
   renderAlphaBar(songs, field);
@@ -944,11 +939,13 @@ const favButton = (song) => `<button type="button" class="fav${song.favorite ? '
 const openLabel = (song, key) => `role="button" tabindex="0" aria-label="${escapeHTML(
   `Ouvrir « ${titleOf(song)} »${song.artist ? `, ${song.artist}` : ''}${key ? `, en ${key}` : ''}`)}"`;
 
-// Une fiche : le dos coloré porte la tonalité, comme la tranche d'une partition.
+// Le dos coloré porte la tonalité, comme la tranche d'une partition.
+const spineHTML = (key, id = '') => `<span${id && ` id="${id}"`} class="spine${key.length > 2 ? ' tight' : ''}"${fifthAttr(key)} aria-hidden="true">${key ? escapeHTML(key) : picto('note')}</span>`;
+
 function cardHTML(song, field) {
   const key = keyOf(song.content);
   return `<article class="card" data-id="${escapeHTML(song.id)}"${field ? ` data-letter="${letterOf(song[field])}"` : ''}>
-    <span class="spine${key.length > 2 ? ' tight' : ''}"${fifthAttr(key)} aria-hidden="true">${key ? escapeHTML(key) : picto('note')}</span>
+    ${spineHTML(key)}
     <div class="body">
       <div class="t" style="--word:${longestWord(titleOf(song))}" ${openLabel(song, key)}>${escapeHTML(titleOf(song))}</div>
       <div class="a">${escapeHTML(song.artist || '—')}</div>
@@ -974,31 +971,34 @@ const plateHTML = (sections) => `<div class="plate">${sections.map(({ letter, mo
     ${letter ? `<h2>${letter}${more ? '<small>suite</small>' : ''}</h2>` : ''}${songs.map(entryHTML).join('')}
   </section>`).join('')}</div>`;
 
-function renderGrid(songs, { libraryEmpty = false, animate = true, field } = {}) {
+// Dernière grille posée : la réécrire à l'identique, à chaque synchro ou à chaque lettre d'une
+// recherche qui ne change rien, remettrait en page toutes les fiches.
+let _grid = '';
+function renderGrid(songs, { animate, field }) {
   const grid = $('#song-grid');
   const index = state.libView === 'index';
-  grid.className = `song-grid${index ? ' index' : ''}${index && field === 'artist' ? ' by-artist' : ''}${animate ? '' : ' no-anim'}`;
-
-  if (!songs.length) {
-    // Bibliothèque encore vierge vs. simple filtre/recherche sans résultat :
-    // deux temps morts distincts, deux tons — l'un accueille, l'autre rassure.
-    // Éclat D : illustration gravée distincte selon la situation — le pupitre
-    // (rien importé) n'a pas la même histoire que la loupe (filtre sans match).
-    grid.innerHTML = libraryEmpty
-      ? `<p class="empty"><svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-pupitre"/></svg>Le pupitre est encore vierge.<br>
-          <small>Ajoute une première partition : elle t'attend pour prendre l'encre.</small></p>`
-      : `<p class="empty"><svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-loupe"/></svg>Rien sous ce filtre, pour l'instant.<br>
-          <small>Élargis la recherche, ou ajoute un nouveau morceau.</small></p>`;
-    return;
-  }
-  grid.innerHTML = index
-    ? plates(songs, field).map(plateHTML).join('')
-    : songs.map((song) => cardHTML(song, field)).join('');
+  const look = `song-grid${index ? ' index' : ''}${index && field === 'artist' ? ' by-artist' : ''}`;
+  const html = !songs.length ? emptyGridHTML()
+    : index ? plates(songs, field).map(plateHTML).join('')
+      : songs.map((song) => cardHTML(song, field)).join('');
+  if (!animate && look + html === _grid) return; // animate : l'entrée des fiches doit rejouer
+  _grid = look + html;
+  grid.className = animate ? look : `${look} no-anim`;
+  grid.innerHTML = html;
 }
+// Bibliothèque encore vierge vs. simple filtre/recherche sans résultat :
+// deux temps morts distincts, deux tons — l'un accueille, l'autre rassure.
+// Éclat D : illustration gravée distincte selon la situation — le pupitre
+// (rien importé) n'a pas la même histoire que la loupe (filtre sans match).
+const emptyGridHTML = () => (!state.songs.length
+  ? `<p class="empty">${illu('pupitre')}Le pupitre est encore vierge.<br>
+          <small>Ajoute une première partition : elle t'attend pour prendre l'encre.</small></p>`
+  : `<p class="empty">${illu('loupe')}Rien sous ce filtre, pour l'instant.<br>
+          <small>Élargis la recherche, ou ajoute un nouveau morceau.</small></p>`);
 
 const songItems = () => [...document.querySelectorAll('#song-grid [data-id]')];
 
-// Un seul écouteur pour toute la grille : elle est reconstruite à chaque rendu.
+// Un seul écouteur pour toute la grille : ses fiches sont reconstruites dès que la liste change.
 function onGridClick(e) {
   const item = e.target.closest('[data-id]');
   if (!item) return;
@@ -1037,8 +1037,8 @@ function renderTagList() {
   const held = list.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
   $('#tag-label').hidden = !counts.size;
   list.innerHTML = [...counts]
-    .sort(([a, n], [b, m]) => m - n || a.localeCompare(b, 'fr', { sensitivity: 'base' }))
-    .map(([tag, n]) => `<button type="button" class="chip" data-filter="${escapeHTML(`tag:${tag}`)}" aria-pressed="${state.filter === `tag:${tag}`}" aria-label="${escapeHTML(`${tag}, ${n} morceau${n > 1 ? 'x' : ''}`)}">${escapeHTML(tag)}<em>${n}</em></button>`)
+    .sort(([a, n], [b, m]) => m - n || compareFr(a, b))
+    .map(([tag, n]) => `<button type="button" class="chip" data-filter="${escapeHTML(`tag:${tag}`)}" aria-pressed="${state.filter === `tag:${tag}`}" aria-label="${escapeHTML(`${tag}, ${countOf(n, 'morceau', 'morceaux')}`)}">${escapeHTML(tag)}<em>${n}</em></button>`)
     .join('');
   if (held) [...list.children].find((el) => el.dataset.filter === held)?.focus();
 }
@@ -1047,7 +1047,7 @@ function renderTagList() {
 // Construit une fois ; chaque rendu ne change que l'état des cases, le foyer y reste.
 function buildDial() {
   const dial = $('#key-dial');
-  dial.innerHTML = `<defs>${dialSegments().filter((s) => !s.minor).map(({ fifth }) => `
+  dial.innerHTML = `<defs>${FIFTHS.map((_, fifth) => `
     <linearGradient id="dial-${fifth}" data-fifth="${fifth}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="from"/><stop offset="1" class="to"/></linearGradient>`).join('')}</defs>
     ${dialSegments().map(({ key, fifth, minor, path, x, y }) => `
     <g class="seg${minor ? ' minor' : ''}" data-key="${key}" data-fifth="${fifth}"><path d="${path}" style="--lit:url(#dial-${fifth})"/><text x="${x}" y="${y}" dy=".36em">${key}</text></g>`).join('')}
@@ -1085,7 +1085,7 @@ function renderDial(scope) {
   }
   const dial = $('#key-dial');
   const held = dial.contains(document.activeElement);
-  const plural = (n) => `${n || 'aucun'} morceau${n > 1 ? 'x' : ''}`;
+  const plural = (n) => (n ? countOf(n, 'morceau', 'morceaux') : 'aucun morceau');
   const lit = [...dial.querySelectorAll('.seg')].filter((seg) => {
     const { key } = seg.dataset;
     const n = counts.get(key) || 0;
@@ -1119,7 +1119,7 @@ function pickKey(key) {
   reselect();
   // Ici plutôt que dans setupDrawer() : au clavier il n'y a pas de clic, et une case qui
   // s'éteint n'est déjà plus un bouton quand le tiroir la regarde.
-  if (document.body.classList.contains('drawer-open')) { focusDrawerToggle(); closeDrawer(); }
+  closeDrawer();
 }
 
 // Barre alphabet : les lettres du titre, ou de l'artiste quand il range la liste.
@@ -1144,7 +1144,7 @@ function onAlphaClick(e) {
   if (!letter) return;
   // A11y (Partition Gravée) : même garde que pageBy() — un behavior:'smooth'
   // explicite prime sur le bloc CSS prefers-reduced-motion.
-  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  const behavior = reducedMotion() ? 'auto' : 'smooth';
   const goal = [...document.querySelectorAll('#song-grid [data-letter]')].find((el) => el.dataset.letter === letter);
   if (state.libView !== 'index') {
     goal.scrollIntoView({ behavior, block: 'start' });
@@ -1164,29 +1164,22 @@ function onAlphaClick(e) {
   goal.classList.add('found');
 }
 
-// Changement de filtre sidebar
-function setFilter(filter) {
-  state.filter = filter;
-  // Issue 7 — exposer le filtre courant aux lecteurs d'écran (pas que la classe).
-  document.querySelectorAll('#lib-sidebar [data-filter]').forEach((el) => {
-    const on = el.dataset.filter === filter;
+// Entrée allumée dans la barre latérale : un filtre, ou null pour « Setlists ». Harden (P0) :
+// celle-ci n'a pas de data-filter, c'est une destination.
+// Issue 7 — exposer le choix courant aux lecteurs d'écran (pas que la classe).
+function markNav(filter) {
+  document.querySelectorAll('#lib-sidebar [data-filter], #nav-setlists').forEach((el) => {
+    const on = (el.dataset.filter ?? null) === filter;
     el.classList.toggle('active', on);
     el.setAttribute('aria-pressed', String(on));
   });
-  // Harden (P0) — #nav-setlists n'a plus de data-filter (c'est une destination,
-  // pas un filtre) : la boucle ci-dessus ne l'atteint plus, on le désélectionne
-  // donc explicitement dès qu'un vrai filtre reprend la main.
-  setSetlistNavActive(false);
-  renderLibrary();
 }
 
-// Harden (P0) — état actif/aria de l'entrée « Setlists », pilotée à la main
-// depuis qu'elle est sortie du système de filtres (cf. setFilter/openSetlistView).
-function setSetlistNavActive(on) {
-  const el = $('#nav-setlists');
-  if (!el) return;
-  el.classList.toggle('active', on);
-  el.setAttribute('aria-pressed', String(on));
+// Changement de filtre sidebar
+function setFilter(filter) {
+  state.filter = filter;
+  markNav(filter);
+  renderLibrary();
 }
 
 // ============================================================
@@ -1272,25 +1265,14 @@ async function openReader(songId, opts = {}) {
     db.touchLastOpened(songId).catch((err) => console.warn('[lastOpenedAt]', err));
   }
 
-  // Titre + badge tonalité
-  setReaderTitleText(song);
-  const key = detectKey(song.content);
-  const keyBadge = $('#reader-key');
-  if (key) {
-    keyBadge.textContent = state.semitones
-      ? `${key} → ${transposeKey(key, state.semitones)}`
-      : key;
-    keyBadge.style.display = '';
-  } else {
-    keyBadge.style.display = 'none';
-  }
+  setReaderTitleText(song); // le badge de tonalité vient de syncTransposePanel, plus bas
 
   renderSong();
-  $('#reader-content').scrollTo(0, 0); // avant le premier envoi aux pupitres
+  $('#reader-content').scrollTo(0, 0); // avant de juger si l'on est au bout du morceau
   applyFontSize();
   syncLiveBar();
   syncTransposePanel();
-  await updateSetlistPositionBadge();  // C8 : badge « n/N » en lecture setlist
+  updateSetlistPositionBadge();        // C8 : badge « n/N » en lecture setlist
   updateEndOfSetAffordance();          // item 4 (itér.6) : recalcule pour le morceau qui vient de s'ouvrir
 
   // Tempo mémorisé par morceau (pré-réglage du métronome, comme Soundbrenner).
@@ -1298,15 +1280,13 @@ async function openReader(songId, opts = {}) {
   updateMetroUI();
 
   // S'assurer que le panneau transpose est fermé à l'ouverture
-  $('#transpose-panel').hidden = true;
-  $('#btn-transpose-toggle').classList.remove('active');
-  $('#btn-transpose-toggle').setAttribute('aria-expanded', 'false');
+  setTransposePanel(false, { animate: false });
 
   // Item 2 (suite) : le nom de transition est posé sur la DESTINATION (le span
   // titre du lecteur) et retiré de la SOURCE, synchroniquement, DANS le même
   // callback que le changement de vue (showViewInner) — avant que la "nouvelle"
   // capture de la View Transition n'ait lieu. Si la vue ne change pas (ex.
-  // concertNext/Prev, qui ne passent jamais sourceTitleEl), rien de tout ça
+  // concertStep, qui ne passe jamais sourceTitleEl), rien de tout ça
   // n'est exécuté par erreur : ce bloc dépend uniquement d'opts.sourceTitleEl.
   showView('reader', () => {
     if (opts.sourceTitleEl && !isFollower()) {
@@ -1330,7 +1310,7 @@ function currentLiveState() {
   const rc = document.querySelector('#reader-content');
   return {
     songId: state.current ? state.current.id : null,
-    idx: state.concertIndex,
+    idx: state.concertIndex, // lu par les suiveurs restés en v46 ou avant ; les autres se repèrent dans le programme reçu
     semitones: state.semitones,
     capo: state.capo,
     scrollPct: rc ? readerProgress(rc) : 0,
@@ -1354,8 +1334,8 @@ function lineLeft(rc, el) {
 }
 function firstLineOfPage(rc) {
   if (!state.twoCol || !rc.clientWidth) return -1;
-  const stride = colPageStride(rc);
-  const left = Math.min(Math.round(rc.scrollLeft / stride) * stride, rc.scrollWidth - rc.clientWidth);
+  const { stride, page } = colPages(rc);
+  const left = Math.min(page * stride, rc.scrollWidth - rc.clientWidth);
   return gridLines(rc).findIndex((el) => lineLeft(rc, el) >= left);
 }
 function showLinePage(rc, { first, scrollPct }) {
@@ -1369,18 +1349,13 @@ function showLinePage(rc, { first, scrollPct }) {
     : Math.round((x - parseFloat(paddingLeft)) / col) * col;
 }
 function pushLiveStateNow() {
-  if (!(pupitre.active && pupitre.role === 'leader')) return;
-  // L'état d'abord si les pupitres ont ce morceau : relire tout le programme prend du temps.
+  if (!isLeader()) return;
+  // L'état d'abord si les pupitres ont ce morceau : un programme pèse jusqu'à 250 Ko.
   const needs = needsSnapshot();
   if (!needs || (pupitre.shared && !songChanged(pupitre.shared.songs[state.current.id]))) live.pushState(currentLiveState());
   if (!needs) return;
-  // Un seul envoi à la fois : ouvrir un morceau pousse l'état plusieurs fois de suite.
-  if (pupitre._sharing) return;
-  pupitre._sharing = true;
-  shareSnapshot().catch((err) => console.warn('[pupitre]', err)).finally(() => {
-    pupitre._sharing = false;
-    if (pupitre.role === 'leader') live.pushState(currentLiveState());
-  });
+  shareSnapshot();
+  live.pushState(currentLiveState());
 }
 // Le morceau à l'écran a-t-il quitté ce que les pupitres ont reçu ? Pris hors de la setlist,
 // retouché depuis, dans un autre concert, ou dans un programme remanié : sans nouvel envoi,
@@ -1391,64 +1366,31 @@ function needsSnapshot() {
   if (!state.current) return false;
   if (!shared) return true; // session établie Lecteur fermé : rien n'est encore parti
   if (songChanged(shared.songs[state.current.id])) return true;
-  const sl = state.concertMode && state.setlists.find((s) => s.id === state.currentSetlistId);
-  const ids = sl ? playableIds(sl) : [];
+  const ids = currentProgramme();
   const at = ids.indexOf(state.current.id);
   if (at < 0) return false;
-  if (sl.id !== shared.setlist.id || programmeKey(sl) !== programmeKey(shared.plan)) return true;
+  const sl = currentSetlist(), { current } = state;
+  if (sl.id !== shared.setlist.id || programmeKey(ids, sl.overrides, current.id)
+    !== programmeKey(shared.setlist.songIds, shared.setlist.overrides, current.id)) return true;
   // Programme envoyé en partie : la suite part avant de manquer.
   return shared.from && shared.from !== state.current.id && at + 1 < ids.length && !shared.songs[ids[at + 1]];
 }
-// Ordre et réglages d'un programme. Ceux du morceau affiché voyagent déjà avec l'état : les
-// compter renverrait tout le programme à chaque appui sur ±½.
-function programmeKey(sl) {
-  return JSON.stringify(playableIds(sl).map((id) => {
-    const { semitones = 0, capo = 0 } = (id !== state.current.id && sl.overrides?.[id]) || {};
-    return [id, semitones, capo];
-  }));
-}
-const SNAPSHOT_MAX = 250_000; // au-delà de 256 Ko, le relais ferme la session pour de bon
-const jsonSize = (o) => new Blob([JSON.stringify(o)]).size;
-// Programme trop gros : l'ordre entier, mais les grilles à partir du morceau affiché, tant
-// qu'il y a la place.
-function fitSnapshot(snap) {
-  if (jsonSize(snap) <= SNAPSHOT_MAX) return snap;
-  const { setlist } = snap;
-  const at = setlist.songIds.indexOf(state.current.id);
-  const songs = {};
-  let room = SNAPSHOT_MAX - jsonSize({ setlist, songs });
-  for (const id of [...setlist.songIds.slice(at), ...setlist.songIds.slice(0, at).reverse()]) {
-    if (!snap.songs[id]) continue;
-    room -= jsonSize({ [id]: snap.songs[id] });
-    if (room < 0) break;
-    songs[id] = snap.songs[id];
-  }
-  return { setlist, songs, from: state.current.id };
-}
-async function shareSnapshot() {
-  // Le programme tel que la mémoire le connaît : c'est elle que needsSnapshot relit. Relevé
-  // avant la lecture : un réglage fait pendant l'envoi passait pour parti.
-  const known = structuredClone(state.setlists.find((s) => s.id === state.currentSetlistId));
-  let snap = await buildCurrentSnapshot();
-  if (!snap || pupitre.role !== 'leader') return;
-  // Le contenu affiché fait foi : la base peut n'avoir pas encore la dernière retouche.
-  if (state.current && snap.songs[state.current.id]) snap.songs[state.current.id] = state.current;
-  snap = fitSnapshot(snap);
-  pupitre.shared = { ...snap, plan: known?.id === snap.setlist.id ? known : snap.setlist };
+function shareSnapshot() {
+  const { current } = state;
+  const snap = live.fitSnapshot(buildCurrentSnapshot(), current.id);
+  pupitre.shared = snap;
   // À lui seul au-dessus de la limite : le dire, et le noter comme parti, sinon chaque cran
   // de défilement renverrait un programme vide.
-  const { current } = state;
-  if (current && snap.setlist.songIds.includes(current.id) && !snap.songs[current.id]) {
-    pupitre.shared.songs = { ...snap.songs, [current.id]: current };
+  if (!snap.songs[current.id]) {
+    pupitre.shared = { ...snap, songs: { ...snap.songs, [current.id]: current } };
     showToast('Morceau trop long pour les pupitres : ils gardent le précédent.');
   }
   live.pushSnapshot(snap);
-  showPupitreState();
+  refreshPupitreUI();
 }
 // Throttle ~150ms pour le scroll (haute fréquence) ; immédiat pour le reste.
 function pushLiveStateThrottled() {
-  if (!(pupitre.active && pupitre.role === 'leader')) return;
-  if (pupitre._scrollTimer) return;
+  if (!isLeader() || pupitre._scrollTimer) return;
   pupitre._scrollTimer = setTimeout(() => {
     pupitre._scrollTimer = null;
     pushLiveStateNow();
@@ -1459,41 +1401,37 @@ function pushLiveStateThrottled() {
 async function applyRemoteState(s) {
   // Un morceau pas encore reçu : rien à montrer, et surtout pas son défilement sur l'ancien.
   if (!s || (s.songId && !pupitre.memSongs?.[s.songId])) return;
-  pupitre.applyingRemote = true;
-  try {
-    // 1. Bon morceau ? (ouvre depuis le snapshot mémoire si changement)
-    if (s.songId && (!state.current || state.current.id !== s.songId)) {
-      state.concertIndex = Math.max(0, (pupitre.memSetlist?.songIds || []).indexOf(s.songId));
-      await openReader(s.songId, { semitones: s.semitones || 0, capo: s.capo || 0 });
-      followPosition();
-      // Annonce lecteur d'écran (uniquement au changement de morceau, pas au scroll/transpose)
-      const ann = document.querySelector('#follower-announcer');
-      if (ann && state.current) ann.textContent = `Le leader est passé à « ${state.current.title} »`;
-    } else if (state.semitones !== (s.semitones || 0) || state.capo !== (s.capo || 0)) {
-      // Seulement si le ton change : la grille se redessinait à chaque cran de défilement.
-      state.semitones = s.semitones || 0;
-      state.capo = s.capo || 0;
-      applyTranspose();
-    }
-    // 2. Issue 12 — on N'IMPOSE PLUS la police du leader : le follower garde SA
-    // taille de lecture (un écran 27" ne doit pas dicter 26px à une tablette 8").
-    // scrollPct étant en %, la synchro de position reste juste quelle que soit la
-    // hauteur rendue localement. Le 2col reste synchronisé (impacte la structure).
-    const rc = document.querySelector('#reader-content');
-    const wantTwoCol = !!s.twocol;
-    if (state.twoCol !== wantTwoCol) {
-      state.twoCol = wantTwoCol;
-      document.querySelector('#btn-twocol')?.classList.toggle('active', state.twoCol);
-      document.querySelector('#btn-twocol')?.setAttribute('aria-pressed', String(state.twoCol));
-      renderSong();
-    }
-    // 3. Scroll en dernier, sur la hauteur finale
-    if (rc && typeof s.scrollPct === 'number') {
-      if (state.twoCol) showLinePage(rc, s);
-      else rc.scrollTop = s.scrollPct * (rc.scrollHeight - rc.clientHeight);
-    }
-  } finally {
-    pupitre.applyingRemote = false;
+  const semitones = s.semitones || 0, capo = s.capo || 0;
+  // 1. Bon morceau ? (ouvre depuis le snapshot mémoire si changement)
+  if (s.songId && (!state.current || state.current.id !== s.songId)) {
+    state.concertIndex = Math.max(0, currentProgramme().indexOf(s.songId));
+    await openReader(s.songId, { semitones, capo });
+    followPosition();
+    // Annonce lecteur d'écran (uniquement au changement de morceau, pas au scroll/transpose)
+    const ann = document.querySelector('#follower-announcer');
+    if (ann && state.current) ann.textContent = `Le leader est passé à « ${state.current.title} »`;
+  } else if (state.semitones !== semitones || state.capo !== capo) {
+    // Seulement si le ton change : la grille se redessinait à chaque cran de défilement.
+    state.semitones = semitones;
+    state.capo = capo;
+    applyTranspose();
+  }
+  // 2. Issue 12 — on N'IMPOSE PLUS la police du leader : le follower garde SA
+  // taille de lecture (un écran 27" ne doit pas dicter 26px à une tablette 8").
+  // scrollPct étant en %, la synchro de position reste juste quelle que soit la
+  // hauteur rendue localement. Le 2col reste synchronisé (impacte la structure).
+  const rc = document.querySelector('#reader-content');
+  const wantTwoCol = !!s.twocol;
+  if (state.twoCol !== wantTwoCol) {
+    state.twoCol = wantTwoCol;
+    document.querySelector('#btn-twocol')?.classList.toggle('active', state.twoCol);
+    document.querySelector('#btn-twocol')?.setAttribute('aria-pressed', String(state.twoCol));
+    renderSong();
+  }
+  // 3. Scroll en dernier, sur la hauteur finale
+  if (rc && typeof s.scrollPct === 'number') {
+    if (state.twoCol) showLinePage(rc, s);
+    else rc.scrollTop = s.scrollPct * (rc.scrollHeight - rc.clientHeight);
   }
 }
 
@@ -1564,9 +1502,7 @@ function updateConductor() {
   if (conductor.pin) {
     index = conductor.pin.index;
   } else {
-    const max = content.scrollHeight - content.clientHeight;
-    const pct = max > 0 ? content.scrollTop / max : 0;
-    const line = content.getBoundingClientRect().top + pct * content.clientHeight;
+    const line = content.getBoundingClientRect().top + readerProgress(content) * content.clientHeight;
     conductor.marks.forEach((m, i) => { if (m.getBoundingClientRect().top <= line) index = i; });
   }
   if (index === conductor.current) return;
@@ -1680,9 +1616,7 @@ function closeReader(opts = {}) {
 // getSetlistForRender (async) — appelé depuis closeReader() avant tout reset,
 // aucune raison de faire attendre l'appelant pour cette vérification.
 function isEndOfSetClosing() {
-  if (isFollower() || !state.concertMode || !state.currentSetlistId) return false;
-  const total = playableIds(state.setlists.find((s) => s.id === state.currentSetlistId)).length;
-  return total > 0 && state.concertIndex === total - 1;
+  return !isFollower() && isAtLastSongOfSet();
 }
 
 // --- Item 2 (itér.6) : persistance des préférences de lecture --------------
@@ -1701,7 +1635,7 @@ function persistReaderPrefs() {
 // Relecture au boot, avec validation défensive : un localStorage corrompu ou
 // trafiqué (édition manuelle, extension tierce…) ne doit jamais produire une
 // taille de police ou une vitesse absurde. On borne aux MÊMES limites que les
-// handlers (14-48 dans changeFont, 1-10 dans setScrollSpeed) — valeur absente
+// handlers (14-48 dans setFontSize, 1-10 dans setScrollSpeed) — valeur absente
 // ou non numérique -> on garde le défaut déjà posé dans `state`.
 function loadReaderPrefs() {
   try {
@@ -1729,15 +1663,16 @@ function applyFontSize() {
   $('#reader-content').style.fontSize = state.fontSize + 'px';
   $('#font-slider').value = state.fontSize;
   updateConductor(); // les repères ont bougé
-  pushLiveStateNow();
-  persistReaderPrefs(); // item 2 : écrit à chaque changement (A-/A+, curseur panneau)
 }
-function changeFont(delta) {
-  // Issue 12 — autorisé aussi en follower : régler SA propre taille de lecture
-  // (le follower ne pousse rien — pushLiveState ne s'exécute que pour le leader).
-  state.fontSize = Math.max(14, Math.min(48, state.fontSize + delta));
+// Point unique de réglage (A−/A+, curseur du panneau). Issue 12 — autorisé aussi en
+// follower : régler SA propre taille de lecture (il ne pousse rien aux autres).
+function setFontSize(px) {
+  state.fontSize = Math.max(14, Math.min(48, px));
   applyFontSize();
+  pushLiveStateNow();
+  persistReaderPrefs(); // item 2
 }
+const changeFont = (delta) => setFontSize(state.fontSize + delta);
 
 // --- Transposition ----------------------------------------------------------
 function transposeKey(key, semitones) {
@@ -1794,7 +1729,7 @@ function applyTranspose() {
 
 function syncTransposePanel() {
   if (!state.current) return;
-  const key = detectKey(state.current.content) || '?';
+  const key = keyOf(state.current.content) || '?';
   const transKey = state.semitones ? transposeKey(key, state.semitones) : key;
 
   $('#t-from').textContent = key;
@@ -1816,7 +1751,7 @@ function syncTransposePanel() {
 
 function syncLiveBar() {
   if (!state.current) return;
-  const key = detectKey(state.current.content) || '—';
+  const key = keyOf(state.current.content) || '—';
   $('#lb-key').textContent = state.semitones ? transposeKey(key, state.semitones) : key;
   $('#lb-play').textContent = state.scrollActive ? '⏸' : '▶';
   $('#lb-play').setAttribute('aria-pressed', String(state.scrollActive));
@@ -1860,7 +1795,7 @@ function startScroll() {
   // vitesse continue ≈ speed × 0.3 px/frame ≈ speed × 18 px/s (à 60 fps) ;
   // chaque palier saute ~2 lignes rendues (≈ fontSize × 1.5 × 2) et l'intervalle
   // est dérivé de ce débit → même vitesse de lecture, sans mouvement continu.
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (reducedMotion()) {
     const tick = () => {
       if (!state.scrollActive) return;
       const stepPx = Math.max(1, Math.round(state.fontSize * 1.5 * 2)); // ~2 lignes
@@ -1934,6 +1869,15 @@ function colPageStride(content) {
   const gap  = parseFloat(cs.columnGap)    || 0;
   return Math.max(1, content.clientWidth - padL - padR + gap);
 }
+// Deux colonnes : pas d'une page, page affichée et dernière page.
+function colPages(content) {
+  const stride = colPageStride(content);
+  return {
+    stride,
+    page: Math.round(content.scrollLeft / stride),
+    last: Math.round((content.scrollWidth - content.clientWidth) / stride),
+  };
+}
 
 // P1 — pagine DANS le morceau et retourne true si un déplacement a eu lieu,
 // false si on était déjà en butée (début/fin). Le mode concert s'en sert pour
@@ -1947,10 +1891,8 @@ function isAtContentEnd() {
   const content = $('#reader-content');
   const margin = 2; // tolérance arrondi subpixel, cf. pageBy
   if (state.twoCol) {
-    const stride = colPageStride(content);
-    const cur = Math.round(content.scrollLeft / stride);
-    const maxPage = Math.round((content.scrollWidth - content.clientWidth) / stride);
-    return cur >= maxPage;
+    const { page, last } = colPages(content);
+    return page >= last;
   }
   return content.scrollTop + content.clientHeight >= content.scrollHeight - margin;
 }
@@ -1962,15 +1904,12 @@ function pageBy(dir) {
   // A-L2 (même logique que C3 sur l'auto-scroll) : un behavior:'smooth' explicite
   // en JS PRIME sur le scroll-behavior:auto!important du bloc reduced-motion
   // (spec CSSOM View) — la garde doit donc être posée ici, côté JS.
-  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? 'auto' : 'smooth';
+  const behavior = reducedMotion() ? 'auto' : 'smooth';
   if (state.twoCol) {
-    const stride = colPageStride(content);
-    const cur = Math.round(content.scrollLeft / stride);
-    const maxPage = Math.round((content.scrollWidth - content.clientWidth) / stride);
-    const next = cur + dir;
-    if (next < 0 || next > maxPage) return false;       // butée colonne
-    content.scrollTo({ left: Math.max(0, next) * stride, behavior });
+    const { stride, page, last } = colPages(content);
+    const next = page + dir;
+    if (next < 0 || next > last) return false;          // butée colonne
+    content.scrollTo({ left: next * stride, behavior });
     return true;
   }
   const atTop    = content.scrollTop <= margin;
@@ -1981,8 +1920,8 @@ function pageBy(dir) {
   return true;
 }
 
-function nextPage() { pageBy(1); }
-function prevPage() { pageBy(-1); }
+// Geste de page (bord d'écran, balayage, flèches) : 1 = suivante, -1 = précédente.
+const turnPage = (dir) => (state.concertMode ? concertStep(dir) : pageBy(dir));
 
 // --- Item 4 (itér.6) : fin de set silencieuse -------------------------------
 // Arbitrage manager : PAS de sortie automatique du lecteur (un musicien peut
@@ -1991,10 +1930,7 @@ function prevPage() { pageBy(-1); }
 // isEndOfSetClosing) : même logique que updateSetlistPositionBadge, dont le
 // badge est justement affiché « (concertMode || isFollower()) ».
 function isAtLastSongOfSet() {
-  if (!state.currentSetlistId || !(state.concertMode || isFollower())) return false;
-  const total = isFollower()
-    ? (pupitre.memSetlist?.songIds?.length || 0)
-    : playableIds(state.setlists.find((s) => s.id === state.currentSetlistId)).length;
+  const total = currentProgramme().length;
   return total > 0 && state.concertIndex === total - 1;
 }
 
@@ -2031,7 +1967,7 @@ function playCurtainAround(updateFn, opts = {}) {
   // 8b : jamais côté follower — garde explicite même si openConcertMode() n'est
   // de toute façon jamais appelé par un follower (défense en profondeur).
   if (isFollower() || !el) return Promise.resolve(updateFn());
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = reducedMotion();
   // 8a : sous reduced-motion, apparition/disparition INSTANTANÉES (le fondu
   // CSS lui-même est déjà écrasé à .001ms par la règle générique du fichier —
   // ici on raccourcit juste le SÉQUENCEMENT JS pour ne pas laisser un voile
@@ -2078,7 +2014,7 @@ function playCurtainAround(updateFn, opts = {}) {
 let pageTurnInFlight = false; // garde-fou anti-boucle : un seul flip à la fois
 function withPageTurn(dir, updateFn) {
   const el = $('#reader-content');
-  // 8b : jamais côté follower (concertNext/Prev retournent déjà avant, B6 —
+  // 8b : jamais côté follower (concertStep retourne déjà avant, B6 —
   // garde explicite ici en plus, par sécurité).
   if (isFollower() || !el || !document.startViewTransition || pageTurnInFlight) {
     return Promise.resolve(updateFn());
@@ -2124,7 +2060,7 @@ async function openConcertMode(setlistId) {
 // silencieuse du chaînage auto + du badge n/N signalée par l'audit).
 // `opts.sourceTitleEl` (Éclat B item 2) : ligne cliquée directement dans la
 // setlist -> morph titre. Absent pour l'entrée « Démarrer le concert » (item 4,
-// rideau) et pour concertNext/Prev (item 3, page-turn) : chacun son effet.
+// rideau) et pour concertStep (item 3, page-turn) : chacun son effet.
 async function openSetlistSong(setlistId, idx, opts = {}) {
   state.concertMode      = true;
   // Harden (critique P1) — DEUX concepts distincts, longtemps confondus :
@@ -2147,65 +2083,31 @@ async function openConcertSong(opts = {}) {
   const sl = await getSetlistForRender(state.currentSetlistId);
   if (!sl) return;
   const songId = sl.songIds[state.concertIndex];
-  const override = (sl.overrides || {})[songId] || {};
-  await openReader(songId, {
-    semitones: override.semitones || 0,
-    capo:      override.capo      || 0,
-    sourceTitleEl: opts.sourceTitleEl,
-  });
+  await openReader(songId, { ...tuningOf(sl, songId), sourceTitleEl: opts.sourceTitleEl });
 }
 
-// Une synchro peut raccourcir la liste pendant le concert : la position se relit sur le
-// morceau joué, sinon « suivant » en sautait un. Si c'est lui qu'on a retiré, le suivant
-// a pris sa place. Rend les positions voisines.
-function realignConcert(sl) {
-  const at = sl.songIds.indexOf(state.current?.id);
-  if (at < 0) {
-    const gap = Math.min(state.concertIndex, sl.songIds.length);
-    return { prev: gap - 1, next: gap };
-  }
-  state.concertIndex = at;
-  return { prev: at - 1, next: at + 1 };
-}
-
-async function concertNext() {
+async function concertStep(dir) {
   if (isFollower()) return;                              // B6 : follower lecture seule
-  if (pageBy(1)) return;                                 // P1 : d'abord paginer dans le morceau
-  const sl = await getSetlistForRender(state.currentSetlistId); // B5 : snapshot mémoire en follower (ici: leader)
-  if (!sl) return;
-  const { next } = realignConcert(sl);
-  if (next < sl.songIds.length) {
-    state.concertIndex = next;
-    await withPageTurn(1, () => openConcertSong());       // openReader repositionne le scroll en haut
-  }
-}
-
-async function concertPrev() {
-  if (isFollower()) return;                              // B6 : follower lecture seule
-  if (pageBy(-1)) return;                                // P1 : d'abord remonter dans le morceau
+  if (pageBy(dir)) return;                               // P1 : d'abord paginer dans le morceau
   const sl = await getSetlistForRender(state.currentSetlistId);
   if (!sl) return;
-  const { prev } = realignConcert(sl);
-  if (prev >= 0) {
-    state.concertIndex = prev;
-    await withPageTurn(-1, () => openConcertSong());
-  }
+  const { at, prev, next } = neighbours(sl.songIds, state.current?.id, state.concertIndex);
+  state.concertIndex = at;
+  const to = dir > 0 ? next : prev;
+  if (to < 0 || to >= sl.songIds.length) return;
+  state.concertIndex = to;
+  await withPageTurn(dir, () => openConcertSong());       // openReader repositionne le scroll en haut
 }
 
 // C8 : badge « n/N » à côté du titre du lecteur quand la lecture vient d'une
 // setlist (mode concert leader, ou follower qui suit la setlist du leader).
 // Masqué en lecture individuelle. L'état existait déjà (concertMode/concertIndex).
-async function updateSetlistPositionBadge() {
+function updateSetlistPositionBadge() {
   const badge = $('#reader-setpos');
-  if (!badge) return;
-  const inSetlist = (state.concertMode || isFollower()) && state.currentSetlistId;
-  const sl = inSetlist ? await getSetlistForRender(state.currentSetlistId) : null;
-  if (sl && sl.songIds && sl.songIds.length > (isFollower() ? 1 : 0)) {
-    badge.textContent = `${state.concertIndex + 1}/${sl.songIds.length}`;
-    badge.style.display = '';
-  } else {
-    badge.style.display = 'none';
-  }
+  const total = currentProgramme().length;
+  const shown = total > (isFollower() ? 1 : 0);
+  if (shown) badge.textContent = `${state.concertIndex + 1}/${total}`;
+  badge.style.display = shown ? '' : 'none';
 }
 
 // ============================================================
@@ -2215,11 +2117,7 @@ async function updateSetlistPositionBadge() {
 function openSetlistView() {
   // Harden (P0) — c'est ici que « Setlists » devient l'entrée active : elle ne
   // passe plus par setFilter(), qui aurait re-déclenché un rendu de biblio.
-  document.querySelectorAll('#lib-sidebar [data-filter]').forEach((el) => {
-    el.classList.remove('active');
-    el.setAttribute('aria-pressed', 'false');
-  });
-  setSetlistNavActive(true);
+  markNav(null);
   state.setlists && renderSetlistSidebar();
   if (state.setlists.length > 0 && !state.currentSetlistId) {
     state.currentSetlistId = state.setlists[0].id;
@@ -2277,20 +2175,16 @@ function renderSetlistSidebar() {
 // F (audit) : FLIP ciblé sur la SEULE ligne déplacée (↑/↓ clavier ou drag&drop).
 // renderSetlistDetail({animate:false}) reconstruit tout #setlist-rows → sans
 // ceci la ligne déplacée saute sans transition. beforeRect = rect mesurée
-// AVANT le re-render (FIRST) ; on retrouve la même ligne (par songId) APRÈS
-// coup (LAST), on pose l'écart en transform (INVERT) puis on transitionne vers
+// AVANT le re-render (FIRST) ; `row` est la même ligne APRÈS coup (LAST),
+// on pose l'écart en transform (INVERT) puis on transitionne vers
 // 0 (PLAY). Ne touche à AUCUNE autre ligne — pas de retour du clignotement
 // plein-liste que le fix A-L1 avait supprimé. Reduced-motion : le bloc global
 // écrase déjà transition-duration à .001ms (règle !important, qui bat un style
 // inline non-important) ; le early-return ci-dessous est une optimisation en
 // plus, pas une nécessité.
-function flipRow(songId, beforeRect) {
-  if (!beforeRect || !songId) return;
-  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const rows = document.querySelectorAll('#setlist-rows .song-row');
-  const after = [...rows].find((r) => r.dataset.songId === songId);
-  if (!after) return;
-  const dy = beforeRect.top - after.getBoundingClientRect().top;
+function flipRow(row, beforeRect) {
+  if (!beforeRect || !row || reducedMotion()) return;
+  const dy = beforeRect.top - row.getBoundingClientRect().top;
   if (!dy) return;
   // Durée proportionnelle à la distance parcourue : un échange adjacent ↑/↓
   // (dy ≈ une hauteur de ligne) garde le feel .26s existant, mais un
@@ -2298,11 +2192,11 @@ function flipRow(songId, beforeRect) {
   // centaines de px) ne doit pas traverser l'écran à vitesse démultipliée —
   // clamp [180ms, 420ms] plutôt qu'une durée fixe.
   const dur = Math.min(420, Math.max(180, Math.abs(dy) * .55));
-  after.style.transition = 'none';
-  after.style.transform  = `translateY(${dy}px)`;
-  void after.offsetHeight; // force le reflow : committe l'état "before" avant de transitionner
-  after.style.transition = `transform ${dur}ms var(--ease-out-expo)`;
-  after.style.transform  = 'translateY(0)';
+  row.style.transition = 'none';
+  row.style.transform  = `translateY(${dy}px)`;
+  void row.offsetHeight; // force le reflow : committe l'état "before" avant de transitionner
+  row.style.transition = `transform ${dur}ms var(--ease-out-expo)`;
+  row.style.transform  = 'translateY(0)';
   // Nettoyage des styles inline — sur transitionend, AVEC fallback timeout
   // (même précaution que dismissEl/D) : translateY(0) est un no-op visuel donc
   // rien ne « saute » si transitionend ne part jamais, mais on évite de laisser
@@ -2311,10 +2205,10 @@ function flipRow(songId, beforeRect) {
   const clean = () => {
     if (cleaned) return;
     cleaned = true;
-    after.style.transition = '';
-    after.style.transform  = '';
+    row.style.transition = '';
+    row.style.transform  = '';
   };
-  after.addEventListener('transitionend', clean, { once: true });
+  row.addEventListener('transitionend', clean, { once: true });
   setTimeout(clean, dur + 150); // marge au-delà de dur (proportionnelle, comme l'ancien 400 vs .26s)
 }
 
@@ -2332,7 +2226,7 @@ async function renderSetlistDetail({ animate = true } = {}) {
     // n'avait aucune issue.
     detail.innerHTML = `
       <div class="set-kicker">${DRAWER_TOGGLE}Programme</div>
-      <p class="set-empty"><svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-carnet"/></svg>Aucune setlist pour l'instant.<br>
+      <p class="set-empty">${illu('carnet')}Aucune setlist pour l'instant.<br>
         <small>Compose la première : l'ordre du concert commence ici.</small>
         <button type="button" class="btn btn-primary" id="btn-first-setlist">＋ Nouvelle setlist</button></p>`;
     detail.querySelector('#btn-first-setlist').addEventListener('click', () => $('#btn-new-setlist').click());
@@ -2340,7 +2234,7 @@ async function renderSetlistDetail({ animate = true } = {}) {
   }
 
   const sl = await db.getSetlist(state.currentSetlistId);
-  if (!sl || sl.deleted) {
+  if (!sl) {
     // Supprimée sur un autre appareil pendant qu'elle était à l'écran.
     state.setlists = await db.getAllSetlists();
     state.currentSetlistId = state.setlists[0]?.id || null;
@@ -2355,7 +2249,7 @@ async function renderSetlistDetail({ animate = true } = {}) {
   const songMap = new Map(state.songs.map((s) => [s.id, s]));
   const rows = playableIds(sl).map((id) => {
     const song = songMap.get(id);
-    const { semitones = 0, capo = 0 } = (sl.overrides || {})[id] || {};
+    const { semitones, capo } = tuningOf(sl, id);
     const written = keyOf(song.content);
     const how = [
       capo > 0 ? `capo\u00a0${capo}` : '',
@@ -2373,7 +2267,7 @@ async function renderSetlistDetail({ animate = true } = {}) {
     <div class="set-title">
       <div class="set-kicker">${DRAWER_TOGGLE}Programme</div>
       <h1>${escapeHTML(sl.name)}</h1>
-      <div class="set-meta">${count ? `${count} morceau${count > 1 ? 'x' : ''}, environ ${durationLabel(count)}` : 'Aucun morceau'}</div>
+      <div class="set-meta">${count ? `${countOf(count, 'morceau', 'morceaux')}, environ ${durationLabel(count)}` : 'Aucun morceau'}</div>
     </div>
     <div class="set-actions">
       <button class="btn" id="btn-rename-setlist" title="Renommer" aria-label="Renommer la setlist">${picto('pen')}</button>
@@ -2425,7 +2319,7 @@ async function renderSetlistDetail({ animate = true } = {}) {
   if (!count) {
     const emptyMsg = document.createElement('div');
     emptyMsg.className = 'set-empty compact';
-    emptyMsg.innerHTML = `<svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-carnet"/></svg>Cette setlist est vide.<br>
+    emptyMsg.innerHTML = `${illu('carnet')}Cette setlist est vide.<br>
       <small>Ajoute un premier morceau pour démarrer le concert.</small>`;
     list.appendChild(emptyMsg);
   }
@@ -2472,10 +2366,8 @@ function concertCurveHTML(rows, { animate }) {
     <div class="curve-cap">Tempo du concert</div>
     <div class="curve-plot" role="img" aria-label="Tempo du concert : ${escapeHTML(spoken)}">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline points="${curve.line}"/></svg>
-      ${curve.points.map(({ x, y, bpm, label }, i) => {
-        const edge = i === 0 ? ' first' : i === rows.length - 1 ? ' last' : '';
-        return `<i class="curve-pt${bpm === null ? ' unknown' : ''}${edge}" style="left:${x}%;--h:${100 - y}%">${label ? `<b>${label}</b>` : ''}</i>`;
-      }).join('')}
+      ${curve.points.map(({ x, y, bpm, label }) =>
+        `<i class="curve-pt${bpm === null ? ' unknown' : ''}" style="left:${x}%;--h:${100 - y}%">${label ? `<b>${label}</b>` : ''}</i>`).join('')}
     </div>` : rows.length >= MIN_TEMPOS ? `
     <p class="curve-cap">Règle le tempo d'au moins ${MIN_TEMPOS} morceaux pour voir la courbe du concert (${known} sur ${rows.length}).</p>` : '';
   return `<div class="set-curve${animate ? '' : ' no-anim'}">${plot}
@@ -2609,7 +2501,7 @@ async function moveSetlistSong(sl, songId, to, { dir } = {}) {
   if (dir && beforeRect && row?.classList.contains('open')) {
     $('#set-detail').scrollTop += row.getBoundingClientRect().top - beforeRect.top;
   }
-  flipRow(songId, beforeRect); // F (audit) : LAST + INVERT + PLAY, ligne déplacée seule
+  flipRow(row, beforeRect); // F (audit) : LAST + INVERT + PLAY, ligne déplacée seule
   if (!dir) return;
   (row?.querySelector(`.row-move[data-dir="${dir}"]:not(:disabled)`)
     || row?.querySelector('.row-move:not(:disabled)'))?.focus();
@@ -2641,7 +2533,7 @@ async function removeSetlistSong(sl, songId) {
     .find((el) => el?.offsetParent)?.focus({ preventScroll: true });
   showToast(`« ${title} » retiré de la setlist`, 'Annuler', async () => {
     const cur = await db.getSetlist(sl.id);
-    if (!cur || cur.deleted || cur.songIds.includes(songId)) return; // rien à restaurer
+    if (!cur || cur.songIds.includes(songId)) return; // rien à restaurer
     cur.songIds.splice(Math.min(at, cur.songIds.length), 0, songId);
     if (removedOverride) cur.overrides = { ...cur.overrides, [songId]: removedOverride };
     await db.updateSetlist(cur);
@@ -2696,12 +2588,13 @@ function openPickerDialog(sl) {
   let adding = Promise.resolve();
   const addSong = (songId) => (adding = adding.catch(() => {}).then(async () => {
     const cur = await db.getSetlist(sl.id);
-    if (!cur || cur.deleted) { dialog.close(); return; } // supprimée ailleurs
+    if (!cur) { dialog.close(); return; } // supprimée ailleurs
     const next = cur.songIds.includes(songId) ? cur : { ...cur, songIds: [...cur.songIds, songId] };
     if (next !== cur) await db.updateSetlist(next);
     Object.assign(sl, next); // après l'écriture : un refus laisse le morceau à ajouter
   }));
-  const renderPicker = (q = '') => {
+  const renderPicker = () => {
+    const q = foldText(searchEl.value).trim();
     listEl.innerHTML = '';
     listEl.scrollTop = 0;
     const filtered = available().filter((s) =>
@@ -2740,22 +2633,18 @@ function openPickerDialog(sl) {
         // sur scène (aucune fioriture — doublé par `body:not(.concert-live)` en
         // CSS) et en mouvement réduit (demander moins de mouvement ne doit pas
         // se payer en latence : le geste est supprimé, pas rejoué au ralenti).
-        let reduced = false;
-        try { reduced = matchMedia('(prefers-reduced-motion: reduce)').matches; }
-        catch { /* pas de garde-fou dispo : on garde le départ animé */ }
-        const instant = reduced || document.body.classList.contains('concert-live');
+        const instant = reducedMotion() || document.body.classList.contains('concert-live');
         // Posé AVANT tout await : le départ répond au doigt, pas à l'IndexedDB.
         if (!instant) item.classList.add('taken');
         // On retire CETTE ligne au lieu de tout re-rendre : la liste gardait sinon
         // sa première position à chaque ajout, et le clavier perdait sa place.
         const leave = () => {
+          if (!listEl.contains(item)) return; // liste re-rendue entre-temps (recherche, autre setlist)
           const next = item.nextElementSibling || item.previousElementSibling;
           const focused = document.activeElement === item;
-          const wasListed = listEl.contains(item);
           item.remove();
-          if (!wasListed) return; // liste re-rendue entre-temps (recherche, autre setlist)
           if (!next) {
-            renderPicker(foldText(searchEl.value).trim());
+            renderPicker();
             if (focused) searchEl.focus();
           } else if (focused) next.focus({ preventScroll: true });
         };
@@ -2787,7 +2676,7 @@ function openPickerDialog(sl) {
   renderPicker();
   // F8 — assignation (pas addEventListener) : évite l'accumulation de listeners
   // à chaque réouverture du dialogue.
-  searchEl.oninput = (e) => renderPicker(foldText(e.target.value).trim());
+  searchEl.oninput = renderPicker;
   dialog.showModal();
 }
 
@@ -2814,16 +2703,11 @@ function composePreview({ typing = false } = {}) {
   const empty = !raw.trim();
   const { chords, parts, key } = sheetSummary(raw);
   $('#imp-page').innerHTML = empty
-    ? '<p class="page-empty"><svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-pupitre"/></svg>La page se composera ici.</p>'
+    ? `<p class="page-empty">${illu('pupitre')}La page se composera ici.</p>`
     : renderSongHTML(raw);
-  const count = empty ? '' : !chords ? 'Aucun accord reconnu'
-    : countOf(chords, 'accord') + (parts ? `, ${countOf(parts, 'partie')}` : '');
-  if ($('#imp-count').textContent !== count) $('#imp-count').textContent = count; // sinon relu à chaque lettre
-  const plate = $('#imp-key');
-  plate.innerHTML = key ? escapeHTML(key) : picto('note');
-  plate.classList.toggle('tight', key.length > 2);
-  const fifth = fifthOf(key);
-  if (fifth === null) delete plate.dataset.fifth; else plate.dataset.fifth = fifth;
+  setText($('#imp-count'), empty ? '' : !chords ? 'Aucun accord reconnu'
+    : countOf(chords, 'accord') + (parts ? `, ${countOf(parts, 'partie')}` : ''));
+  $('#imp-key').outerHTML = spineHTML(key, 'imp-key');
   _sheetStarts = empty ? [] : sourceLines(raw);
   // Une annulation laisse le passage rétabli sélectionné : la page suit alors la grille.
   const { selectionStart, selectionEnd } = $('#imp-content');
@@ -2889,11 +2773,8 @@ async function handlePdfPick(e) {
   setDialogStatus('#imp-pdf-status', 'Lecture du PDF…');
   try {
     const { artist, title, text } = await extractChordSheetFromPDF(file);
-    const fallbackTitleObj = titleFromFilename(file.name);
-    if (!$('#imp-title').value.trim()) $('#imp-title').value = title || fallbackTitleObj.title;
-    if (!$('#imp-artist').value.trim() && (artist || fallbackTitleObj.artist)) {
-        $('#imp-artist').value = artist || fallbackTitleObj.artist;
-    }
+    if (!$('#imp-title').value.trim()) $('#imp-title').value = title;
+    if (!$('#imp-artist').value.trim()) $('#imp-artist').value = artist;
     $('#imp-content').value = text;
     composePreview();
     setDialogStatus('#imp-pdf-status', 'Texte repris du PDF. Relis la page avant d\'enregistrer.', 'ok');
@@ -3134,24 +3015,12 @@ function tapTempo() {
 // metroIn), ouverture inchangée. cancelDismiss() couvre le retoggle rapide
 // (re-ouvrir pendant qu'une fermeture précédente est encore en vol).
 function toggleMetronomePopover() {
-  const pop = $('#metronome-popover');
-  if (pop.hidden) {
-    cancelDismiss(pop);
-    pop.hidden = false;
-    updateMetroUI();
-    // Partition Gravée #2 : bascule en plaque dorée gravée (.mini.active), même
-    // langage que #btn-transpose-toggle/#btn-twocol/#btn-scroll à l'ouverture.
-    $('#lb-bpm')?.classList.add('active');
-    $('#lb-bpm')?.setAttribute('aria-expanded', 'true');
-    // C4a : à l'ouverture, focus sur le premier contrôle du popover (utilisateur clavier)
-    $('#metro-minus5')?.focus();
-  } else closeMetroPop();
-}
-function closeMetroPop() {
-  const pop = $('#metronome-popover');
-  $('#lb-bpm').classList.remove('active');
-  $('#lb-bpm').setAttribute('aria-expanded', 'false');
-  dismissEl(pop, () => { pop.hidden = true; });
+  const opening = $('#metronome-popover').hidden;
+  setMetroPop(opening);
+  if (!opening) return;
+  updateMetroUI();
+  // C4a : à l'ouverture, focus sur le premier contrôle du popover (utilisateur clavier)
+  $('#metro-minus5').focus();
 }
 
 // Arrêt propre du métronome quand on quitte le lecteur — hide INSTANTANÉ
@@ -3159,10 +3028,7 @@ function closeMetroPop() {
 // une sortie animée du seul popover n'aurait rien à montrer derrière elle.
 function cleanupMetronome() {
   stopMetronome();
-  const pop = $('#metronome-popover');
-  if (pop) pop.hidden = true;
-  $('#lb-bpm')?.classList.remove('active');
-  $('#lb-bpm')?.setAttribute('aria-expanded', 'false');
+  setMetroPop(false, { animate: false });
 }
 
 // ============================================================
@@ -3332,7 +3198,7 @@ async function startAccompaniment() {
   updateAccompUI();
 
   const content = $('#reader-content');
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = reducedMotion();
   const loop = () => {
     if (!accomp.active) return;
     if (!drumPlayer.playing || !state.current || state.current.id !== accomp.songId) { stopScroll(); return; }
@@ -3376,7 +3242,7 @@ function singerEntersHere() {
   if (!accomp.active || isFollower()) return;
   accomp.singer = true;
   setAccompIntro(introFromElapsed(drumPlayer.elapsedBars()));
-  showToast(`Intro enregistrée : ${accomp.intro} mesure${accomp.intro > 1 ? 's' : ''}. Corrige avec −1 / +1 si besoin.`, null, null, 5000);
+  showToast(`Intro enregistrée : ${countOf(accomp.intro, 'mesure')}. Corrige avec −1 / +1 si besoin.`, null, null, 5000);
 }
 
 let _introSaveTimer = null;
@@ -3625,7 +3491,7 @@ async function deleteSongFromEdit() {
   const allSetlists = await db.getAllSetlists();
   const affected = allSetlists.filter((sl) => (sl.songIds || []).includes(id));
   const msg = affected.length
-    ? `Supprimer ce morceau définitivement ? Il sera aussi retiré de ${affected.length} setlist${affected.length > 1 ? 's' : ''}.`
+    ? `Supprimer ce morceau définitivement ? Il sera aussi retiré de ${countOf(affected.length, 'setlist')}.`
     : 'Supprimer ce morceau définitivement ?';
   const ok = confirm(msg);
   if (!ok) return;
@@ -3850,15 +3716,6 @@ function markSyncOk() {
   try { localStorage.setItem('musedesk:lastSyncOk', _syncHealth.lastOk); } catch { /* quota/private mode */ }
   refreshSyncStatusIfOpen();
 }
-// Le navigateur nomme ses erreurs de fichier et de réseau en anglais.
-function syncErrorText(err) {
-  if (err?.name === 'NotFoundError') return 'le fichier a été déplacé ou supprimé.';
-  if (err?.name === 'NotAllowedError') return "l'accès au fichier a été refusé.";
-  if (err?.name === 'QuotaExceededError') return "il n'y a plus assez de place pour l'enregistrer.";
-  if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) return "le réseau n'a pas répondu.";
-  if (err instanceof DOMException || !err?.message) return 'le fichier est occupé ou illisible.';
-  return err.message;
-}
 function markSyncError(err) {
   _syncHealth.lastError = syncErrorText(err);
   refreshSyncStatusIfOpen();
@@ -3876,10 +3733,9 @@ async function initSyncProviders() {
     initSync(fs);
     const perm = await fs.reconnect();
     if (perm === 'granted') {
-      await autoSyncNow();      // synchro immédiate au boot
-      startPeriodicSync();
+      await startCopying();
     }
-    // si 'prompt' → l'UI Réglages propose "Reconnecter" (1 clic, geste requis)
+    // si 'prompt' → les Réglages proposent « Autoriser à nouveau » (1 clic, geste requis)
     updateSettingsUI();
     return;
   }
@@ -3889,10 +3745,7 @@ async function initSyncProviders() {
     const drive = new GoogleDriveProvider({ clientId: GOOGLE_CLIENT_ID });
     initSync(drive);
     const ok = await drive.reconnectSilently();
-    if (ok) {
-      await autoSyncNow();
-      startPeriodicSync();
-    }
+    if (ok) await startCopying();
     updateSettingsUI();
     return;
   }
@@ -3901,7 +3754,6 @@ async function initSyncProviders() {
   updateSettingsUI();
 }
 
-// Synchro immédiate (silencieuse) + rafraîchit la vue visible.
 // Relit la base et rafraîchit la vue affichée, sans perturber le Lecteur. Après un échec
 // aussi : ce que la copie a lu est déjà enregistré quand son écriture échoue.
 async function reloadAfterSync() {
@@ -3911,6 +3763,7 @@ async function reloadAfterSync() {
   else if (!viewLibrary.hidden) renderLibrary({ animate: false });
 }
 
+// Synchro immédiate (silencieuse) + rafraîchit la vue visible.
 async function autoSyncNow() {
   if (!isSyncEnabled()) return null;
   try {
@@ -3921,7 +3774,7 @@ async function autoSyncNow() {
     return res;
   } catch (e) {
     // P7 — plus de silence total : on mémorise l'échec pour l'exposer dans Réglages
-    // (le statut ne doit pas rester « ✅ synchro auto » si ça échoue en boucle).
+    // (le statut ne doit pas rester « À jour » si ça échoue en boucle).
     markSyncError(e);
     return null; // on réessaiera à la prochaine modif / au prochain intervalle
   }
@@ -3934,17 +3787,23 @@ function scheduleAutoSync() {
   _autoSyncTimer = setTimeout(autoSyncNow, 2500);
 }
 
-// Filet de fond : récupère les modifs venues des autres appareils.
-function startPeriodicSync() {
-  if (_periodicSync) return;
-  _periodicSync = setInterval(autoSyncNow, 3 * 60 * 1000);
+// Copie automatique : une fois tout de suite, puis en filet de fond, pour les modifs
+// venues des autres appareils.
+async function startCopying() {
+  await autoSyncNow();
+  _periodicSync ??= setInterval(autoSyncNow, 3 * 60 * 1000);
+}
+function stopCopying() {
+  clearInterval(_periodicSync);
+  _periodicSync = null;
+  _syncHealth.lastError = null; // l'échec d'une copie arrêtée ne concerne plus personne
 }
 
 // Met à jour le dialogue Réglages selon le stockage actif.
 async function updateSettingsUI() {
   $('#settings-count').textContent = `${countOf(state.songs.length, 'morceau', 'morceaux')} et ${countOf(state.setlists.length, 'setlist')}`;
   const setState = (id, text, on = false) => {
-    if ($(id).textContent !== text) $(id).textContent = text; // sinon le lecteur d'écran le relit
+    setText($(id), text);
     $(id).classList.toggle('on', on);
   };
   const provider = getProvider();
@@ -4081,10 +3940,7 @@ function bindAllEvents() {
   $('#lb-speed-inc')?.addEventListener('click', () => setScrollSpeed(state.scrollSpeed + 1));
 
   // Taille via slider panneau
-  $('#font-slider').addEventListener('input', (e) => {
-    state.fontSize = Number(e.target.value);
-    applyFontSize();
-  });
+  $('#font-slider').addEventListener('input', (e) => setFontSize(Number(e.target.value)));
 
   // ---- Interactions tactiles / clic sur le contenu du lecteur ----
   // (#reader-content est stable ; renderSong recrée son innerHTML, donc on
@@ -4127,21 +3983,19 @@ function bindAllEvents() {
   readerContent.addEventListener('click', (e) => {
     if (mousePress && Math.hypot(e.clientX - mousePress.x, e.clientY - mousePress.y) > 10) return;
     const chordEl = e.target.closest('.chord');
+    const chord = chordEl?.textContent.trim();
     const tap = tapAt(e.clientX, e.clientY);
-    if (tap && !(chordEl && chordEl.textContent.trim() && isOnChordText(chordEl, e.clientX, e.clientY))) {
+    if (tap && !(chord && isOnChordText(chordEl, e.clientX, e.clientY))) {
       hideChordPopup();
-      const forward = tap.classList.contains('r');
-      if (state.concertMode) { if (forward) concertNext(); else concertPrev(); }
-      else if (forward) nextPage();
-      else prevPage();
+      turnPage(tap.classList.contains('r') ? 1 : -1);
       return;
     }
-    if (chordEl && chordEl.textContent.trim()) {
+    if (chord) {
       // Tap sur un accord → diagramme flottant (toggle).
       if (_chordPopupEl && _chordPopupEl.dataset.for === chordEl.textContent) {
         hideChordPopup();
       } else {
-        showChordPopup(chordEl.textContent.trim(), chordEl);
+        showChordPopup(chord, chordEl);
         if (_chordPopupEl) _chordPopupEl.dataset.for = chordEl.textContent;
       }
     }
@@ -4207,8 +4061,7 @@ function bindAllEvents() {
   // demande moins de mouvement (--mx/--my restent alors à 50/50, cf. valeur
   // par défaut posée sur .card dans styles.css).
   const debossPointerFine = window.matchMedia('(pointer: fine)').matches;
-  const debossReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (debossPointerFine && !debossReduceMotion) {
+  if (debossPointerFine && !reducedMotion()) {
     let debossPending = false;
     let debossX = 0, debossY = 0, debossTarget = null;
 
@@ -4247,8 +4100,7 @@ function bindAllEvents() {
     const dx = t.clientX - _swipeX, dy = t.clientY - _swipeY;
     // Swipe franc et horizontal (évite de déclencher pendant un scroll vertical).
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-      if (state.concertMode) { dx < 0 ? concertNext() : concertPrev(); }
-      else                   { dx < 0 ? nextPage()    : prevPage(); }
+      turnPage(dx < 0 ? 1 : -1);
     }
     _swipeX = _swipeY = null;
   }, { passive: true });
@@ -4266,20 +4118,10 @@ function bindAllEvents() {
   // Panneau transpose — D (audit) : fermeture animée (miroir de panelIn),
   // ouverture inchangée (cancelDismiss couvre le retoggle rapide).
   $('#btn-transpose-toggle').addEventListener('click', () => {
-    const panel = $('#transpose-panel');
-    const btn = $('#btn-transpose-toggle');
-    if (panel.hidden) {
-      cancelDismiss(panel);
-      panel.hidden = false;
-      btn.classList.add('active');
-      btn.setAttribute('aria-expanded', 'true');
-      // C4a : à l'ouverture, focus sur le premier contrôle du panneau
-      $('#btn-t-down')?.focus();
-    } else {
-      btn.classList.remove('active');
-      btn.setAttribute('aria-expanded', 'false');
-      dismissEl(panel, () => { panel.hidden = true; });
-    }
+    const opening = $('#transpose-panel').hidden;
+    setTransposePanel(opening);
+    // C4a : à l'ouverture, focus sur le premier contrôle du panneau
+    if (opening) $('#btn-t-down').focus();
   });
 
   $('#btn-t-up').addEventListener('click', () => {
@@ -4331,7 +4173,7 @@ function bindAllEvents() {
   // Fermer le popover métronome en cliquant ailleurs
   document.addEventListener('click', (e) => {
     const pop = $('#metronome-popover');
-    if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('#lb-bpm')) closeMetroPop();
+    if (!pop.hidden && !pop.contains(e.target) && !e.target.closest('#lb-bpm')) setMetroPop(false);
   });
 
   // ---- Édition morceau ----
@@ -4422,8 +4264,7 @@ function bindAllEvents() {
     }
     try {
       await provider.signIn({ existing }); // sélecteur du navigateur (geste utilisateur)
-      await autoSyncNow();
-      startPeriodicSync();
+      await startCopying();
       updateSettingsUI();
     } catch (err) {
       // AbortError = l'utilisateur a fermé le sélecteur, pas une vraie erreur.
@@ -4438,19 +4279,17 @@ function bindAllEvents() {
     const provider = getProvider();
     if (!(provider instanceof LocalFolderProvider)) return;
     const ok = await provider.ensurePermission();
-    if (ok) { await autoSyncNow(); startPeriodicSync(); }
+    if (ok) await startCopying();
     updateSettingsUI();
   });
 
   $('#settings-fs-unlink')?.addEventListener('click', async () => {
     const provider = getProvider();
     if (provider instanceof LocalFolderProvider) await provider.signOut();
-    if (_periodicSync) { clearInterval(_periodicSync); _periodicSync = null; }
-    _syncHealth.lastError = null; // l'échec d'une copie arrêtée ne concerne plus personne
+    stopCopying();
     updateSettingsUI();
   });
 
-  // ---- Google Drive : connexion manuelle (popup de consentement) ----
   // ---- Sauvegarde locale (Harden P1 : la donnée doit pouvoir sortir) ----
   // exportAll/exportAllSetlists incluent les tombstones (suppressions), comme
   // pour la synchro : une restauration ne doit pas ressusciter un morceau
@@ -4497,14 +4336,12 @@ function bindAllEvents() {
         throw new Error('structure inattendue');
       }
       const { songs, setlists, skipped } = await db.restoreBackup(data);
-      state.songs    = await db.getAllSongs();
-      state.setlists = await db.getAllSetlists();
-      renderLibrary({ animate: false });
+      await reloadAfterSync();
       scheduleAutoSync();
-      const nSongs = songs.written, nSets = setlists.written, kept = songs.kept + setlists.kept;
-      setDialogStatus('#settings-backup-status', `Restauré : ${countOf(nSongs, 'morceau', 'morceaux')} et ${countOf(nSets, 'setlist')}.`
-        + (kept > 1 ? ` ${kept} éléments déjà à jour, gardés tels quels.` : kept ? ' 1 élément déjà à jour, gardé tel quel.' : '')
-        + (skipped > 1 ? ` ${skipped} éléments illisibles, ignorés.` : skipped ? ' 1 élément illisible, ignoré.' : ''), 'ok');
+      const kept = songs.kept + setlists.kept;
+      setDialogStatus('#settings-backup-status', `Restauré : ${countOf(songs.written, 'morceau', 'morceaux')} et ${countOf(setlists.written, 'setlist')}.`
+        + (kept ? ` ${countOf(kept, 'élément déjà à jour, gardé tel quel', 'éléments déjà à jour, gardés tels quels')}.` : '')
+        + (skipped ? ` ${countOf(skipped, 'élément illisible, ignoré', 'éléments illisibles, ignorés')}.` : ''), 'ok');
       updateSettingsUI();
     } catch (err) {
       console.error('Restauration impossible:', err);
@@ -4517,6 +4354,7 @@ function bindAllEvents() {
     }
   });
 
+  // ---- Google Drive : connexion manuelle (popup de consentement) ----
   $('#settings-btn-connect').addEventListener('click', async () => {
     if (!GOOGLE_CLIENT_ID) return;
     let provider = getProvider();
@@ -4529,8 +4367,7 @@ function bindAllEvents() {
     btn.textContent = '…';
     try {
       await provider.signIn();        // popup de consentement
-      await autoSyncNow();
-      startPeriodicSync();
+      await startCopying();
       updateSettingsUI();
     } catch (err) {
       // C10 : statut inline plutôt qu'alert() natif
@@ -4562,8 +4399,7 @@ function bindAllEvents() {
   $('#settings-btn-disconnect').addEventListener('click', async () => {
     const provider = getProvider();
     if (provider) await provider.signOut();
-    if (_periodicSync) { clearInterval(_periodicSync); _periodicSync = null; }
-    _syncHealth.lastError = null;
+    stopCopying();
     setDialogStatus('#settings-sync-result', '');
     updateSettingsUI();
   });
@@ -4697,18 +4533,12 @@ function bindAllEvents() {
         // que s'il n'y a rien à fermer.
         const metroPop = $('#metronome-popover');
         const tPanel = $('#transpose-panel');
-        if (metroPop && !metroPop.hidden) {
-          metroPop.hidden = true;
-          const lb = $('#lb-bpm');
-          lb?.classList.remove('active');
-          lb?.setAttribute('aria-expanded', 'false');
-          lb?.focus();
-        } else if (tPanel && !tPanel.hidden) {
-          tPanel.hidden = true;
-          const tBtn = $('#btn-transpose-toggle');
-          tBtn?.classList.remove('active');
-          tBtn?.setAttribute('aria-expanded', 'false');
-          tBtn?.focus();
+        if (!metroPop.hidden) {
+          setMetroPop(false, { animate: false });
+          $('#lb-bpm').focus();
+        } else if (!tPanel.hidden) {
+          setTransposePanel(false, { animate: false });
+          $('#btn-transpose-toggle').focus();
         } else if (_chordPopupEl) {
           // 3e overlay du Lecteur (doigté d'accord) — sans cette branche, Echap
           // sur ce popover retombait dans le else et fermait tout le lecteur.
@@ -4725,13 +4555,11 @@ function bindAllEvents() {
       if (e.key === '-') changeFont(-2);
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
         e.preventDefault();
-        if (state.concertMode) concertNext();
-        else nextPage();
+        turnPage(1);
       }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         e.preventDefault();
-        if (state.concertMode) concertPrev();
-        else prevPage();
+        turnPage(-1);
       }
     }
     if (inLibrary) {
@@ -4819,6 +4647,17 @@ function cancelDismiss(el) {
   _dismissGen.set(el, (_dismissGen.get(el) || 0) + 1);
   el.classList.remove('closing');
 }
+// Un panneau du Lecteur et le bouton qui le commande, doré tant qu'il est ouvert.
+// `animate: false` quand la vue entière disparaît au même instant, ou sur Échap.
+function setPanel(panel, btn, open, { animate = true } = {}) {
+  btn.classList.toggle('active', open);
+  btn.setAttribute('aria-expanded', String(open));
+  if (open) { cancelDismiss(panel); panel.hidden = false; }
+  else if (animate) dismissEl(panel, () => { panel.hidden = true; });
+  else panel.hidden = true;
+}
+const setMetroPop = (open, opts) => setPanel($('#metronome-popover'), $('#lb-bpm'), open, opts);
+const setTransposePanel = (open, opts) => setPanel($('#transpose-panel'), $('#btn-transpose-toggle'), open, opts);
 // Ferme un <dialog> en laissant sa sortie animée se jouer avant le vrai close()
 // natif — remplace tous les `dialog.close()` directs (import/édition/réglages/
 // setlist/picker/Pupitre). [open] reste vrai pendant .closing : le CSS peut

@@ -13,8 +13,8 @@
 // ⚠️ Support : Chromium desktop (Chrome, Edge). Pas Firefox/Safari, pas iOS.
 // -----------------------------------------------------------------------------
 
-import { SyncProvider, readable } from './sync.js?v=47';
-import { getMeta, setMeta, delMeta } from './db.js?v=47';
+import { SyncProvider, readable, libraryFile } from './sync.js?v=48';
+import { getMeta, setMeta, delMeta } from './db.js?v=48';
 
 const HANDLE_KEY = 'fsFileHandle';
 const FILE_NAME  = 'musedesk-library.json';
@@ -109,14 +109,8 @@ export class LocalFolderProvider extends SyncProvider {
   // --- Écriture du fichier ---
   async push(data) {
     if (!this._handle) throw new Error('Aucun fichier local lié');
-    const payload = JSON.stringify({
-      version:    1,
-      songs:      data.songs    || [],
-      setlists:   data.setlists || [],
-      exportedAt: new Date().toISOString(),
-    }, null, 2);
     const writable = await this._handle.createWritable();
-    await writable.write(payload);
+    await writable.write(JSON.stringify(libraryFile(data), null, 2));
     await writable.close();
   }
 }

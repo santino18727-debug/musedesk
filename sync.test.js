@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sameCopy, readable } from './sync.js';
+import { sameCopy, readable, newerThan, syncErrorText } from './sync.js';
 
 const at = (id, updatedAt) => ({ id, updatedAt });
 const EMPTY = { songs: [], setlists: [] };
@@ -34,4 +34,22 @@ test('un identifiant en double garde sa version la plus recente, dans les deux o
   const recent = { id: 'a', title: 'Recente', updatedAt: '2026-12-20' };
   assert.deepEqual(readable([recent, old], 'song').map((s) => s.title), ['Recente']);
   assert.deepEqual(readable([old, recent], 'song').map((s) => s.title), ['Recente']);
+});
+
+test('la copie n apporte que ce qui manque ici ou est plus recent, suppressions comprises', () => {
+  const local = [at('a', '2026-12-10'), { ...at('b', '2026-12-10'), deleted: true }, at('c', '2026-12-10'), at('d')];
+  const remote = [at('a', '2026-12-10'), at('b', '2026-12-01'), { ...at('c', '2026-12-11'), deleted: true }, at('d', '2026-12-01'), at('e')];
+  assert.deepEqual(newerThan(local, remote).map((r) => r.id), ['c', 'd', 'e']);
+  assert.deepEqual(newerThan(local, []), []);
+});
+
+test('les erreurs du navigateur sont dites en francais, les notres passent telles quelles', () => {
+  const said = (name) => syncErrorText(new DOMException('in english', name));
+  assert.match(said('NotFoundError'), /supprim/);
+  assert.match(said('NotAllowedError'), /refus/);
+  assert.match(said('QuotaExceededError'), /place/);
+  assert.match(said('InvalidStateError'), /illisible/);
+  assert.match(syncErrorText(new TypeError('Failed to fetch')), /seau/);
+  assert.match(syncErrorText(undefined), /illisible/);
+  assert.equal(syncErrorText(new Error('ce fichier est abîmé.')), 'ce fichier est abîmé.');
 });

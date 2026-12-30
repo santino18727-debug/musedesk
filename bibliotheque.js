@@ -2,7 +2,8 @@
 // lettrines, planches de l'Index. Fonctions pures : aucun DOM, aucune base,
 // aucun effet de bord à l'import. Les couleurs des tonalités vivent dans
 // styles.css ([data-fifth]) : ici, on ne connaît que leur place dans le cycle.
-import { foldText } from './parser.js?v=47';
+import { foldText } from './parser.js?v=48';
+import { rootPitch } from './chords.js?v=48';
 
 // ---- Tonalités --------------------------------------------------------------
 
@@ -13,16 +14,13 @@ export const FIFTHS = [
   ['F#', 'D#m'], ['Db', 'Bbm'], ['Ab', 'Fm'], ['Eb', 'Cm'], ['Bb', 'Gm'], ['F', 'Dm'],
 ];
 
-const SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-
 // Place d'une tonalité dans le cycle, ou null sans tonalité reconnue. Calculée sur
 // la hauteur du son : Gb et F#, ou Dbm et C#m, tombent sur la même case.
 function slotOf(key) {
   const m = /^([A-G])([#b]?)(m?)$/.exec(key || '');
   if (!m) return null;
   const minor = m[3] === 'm';
-  const root = SEMITONES[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
-  const major = root + (minor ? 3 : 0) + 12;
+  const major = rootPitch(m[1], m[2]) + (minor ? 3 : 0) + 12;
   return { fifth: (major * 7) % 12, minor };
 }
 
@@ -66,15 +64,18 @@ export function letterOf(text) {
   return /[a-z]/.test(first) ? first.toUpperCase() : '#';
 }
 
+// Un seul comparateur : localeCompare avec des options en refait un à chaque appel, et la
+// liste se trie à chaque lettre tapée.
+export const compareFr = new Intl.Collator('fr', { sensitivity: 'base' }).compare;
+
 // Trie par lettrine d'abord : sinon la ponctuation et les accents éparpillent une
 // même lettre en plusieurs endroits, et l'alphabet mène au mauvais. # ferme la marche.
 export function sortByLetter(songs, field) {
-  const compare = (a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' });
   return songs
     .map((song) => ({ song, rank: ALPHABET.indexOf(letterOf(song[field])) }))
     .sort((a, b) => a.rank - b.rank
-      || compare(a.song[field] || '', b.song[field] || '')
-      || compare(a.song.title || '', b.song.title || ''))
+      || compareFr(a.song[field] || '', b.song[field] || '')
+      || compareFr(a.song.title || '', b.song.title || ''))
     .map(({ song }) => song);
 }
 
@@ -97,7 +98,7 @@ export function plates(songs, field) {
   let room = 0;
   for (const section of sections) {
     const cost = section.songs.length + (section.letter ? 1 : 0);
-    if (cost > room || !out.length) { out.push([]); room = PLATE; }
+    if (cost > room) { out.push([]); room = PLATE; } // la première section ouvre toujours une planche
     out[out.length - 1].push(section);
     room -= cost;
   }

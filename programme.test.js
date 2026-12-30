@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tempoCurve, durationLabel, dropIndex } from './programme.js';
+import { tempoCurve, durationLabel, dropIndex, neighbours, programmeKey } from './programme.js';
 
 test('moins de trois tempos connus : pas de courbe', () => {
   assert.equal(tempoCurve([]), null);
@@ -64,4 +64,25 @@ test('dropIndex : la place annoncee par le repere est celle obtenue', () => {
   assert.equal(drop(3, 1, true), 'abdc');
   assert.equal(drop(1, 1, true), 'abcd');
   assert.equal(drop(1, 0, true), 'abcd');
+});
+
+test('neighbours : la position se relit sur le morceau joue, meme si la liste a change', () => {
+  assert.deepEqual(neighbours(['a', 'b', 'c'], 'b', 1), { at: 1, prev: 0, next: 2 });
+  assert.deepEqual(neighbours(['b', 'c'], 'b', 1), { at: 0, prev: -1, next: 1 }); // « a » retire
+});
+
+test('neighbours : le morceau joue est retire, le suivant a pris sa place', () => {
+  assert.deepEqual(neighbours(['a', 'c'], 'b', 1), { at: 1, prev: 0, next: 1 });
+  assert.deepEqual(neighbours(['a', 'b'], 'c', 2), { at: 2, prev: 1, next: 2 }); // c'etait le dernier
+  assert.deepEqual(neighbours([], 'a', 3), { at: 3, prev: -1, next: 0 });
+});
+
+test('programmeKey : l ordre et les reglages comptent, sauf ceux du morceau affiche', () => {
+  const key = (ids, overrides) => programmeKey(ids, overrides, 'a');
+  const plain = key(['a', 'b'], {});
+  assert.notEqual(key(['b', 'a'], {}), plain);
+  assert.notEqual(key(['a', 'b'], { b: { semitones: 0, capo: 2 } }), plain);
+  assert.equal(key(['a', 'b'], { a: { semitones: 3, capo: 1 } }), plain);
+  assert.equal(key(['a', 'b'], { b: { semitones: 0, capo: 0 } }), plain);
+  assert.equal(key(['a', 'b'], undefined), plain);
 });

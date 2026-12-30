@@ -7,31 +7,27 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FILES = [
-  'index.html', 'app.js', 'sync.js', 'fsprovider.js',
-  'live.js', 'db.js', 'parser.js', 'pdfimport.js', 'sw.js', 'drums.js', 'drumplayer.js',
-  'programme.js', 'bibliotheque.js',
-];
+// Relevée dans le dossier, pas tenue à la main : reccobeats.js y manquait et chargeait
+// tout seul une ancienne version.
+const FILES = readdirSync(HERE).filter((f) => f === 'index.html' || (f.endsWith('.js') && !f.endsWith('.test.js')));
 
 test('tous les ?v= sont cohérents entre les fichiers', () => {
   const versions = new Set();
   const occurrences = [];
   for (const f of FILES) {
-    let content;
-    try { content = readFileSync(join(HERE, f), 'utf8'); }
-    catch { continue; } // fichier absent → ignoré
+    const content = readFileSync(join(HERE, f), 'utf8');
     for (const m of content.matchAll(/\?v=(\d+)/g)) {
       versions.add(m[1]);
       occurrences.push(`${f}=v${m[1]}`);
     }
   }
-  assert.ok(
-    versions.size <= 1,
+  assert.equal(
+    versions.size, 1,
     `?v= divergents (${[...versions].join(', ')}) — ${occurrences.join(', ')}`
   );
 });

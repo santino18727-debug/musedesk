@@ -15,6 +15,9 @@ const STORE = 'songs';
 const STORE_SL = 'setlists';
 const STORE_META = 'meta';
 
+// Un seul comparateur : localeCompare avec des options en refait un à chaque appel.
+const compareTitles = new Intl.Collator('fr', { sensitivity: 'base' }).compare;
+
 let _db = null;
 
 // --- UUID -------------------------------------------------------------------
@@ -90,6 +93,12 @@ function tx(stores, mode, fn) {
   );
 }
 
+// S2 : une suppression garde une trace en base (tombstone), au lieu d'effacer : sinon la sync
+// last-write-wins ressusciterait l'élément depuis un autre appareil qui l'a encore. L'UI ne la
+// voit jamais ; exportAll* la propage, pour que la suppression voyage.
+const tombstone = (id, now) => ({ id, deleted: true, deletedAt: now, updatedAt: now });
+const alive = (record) => (record && !record.deleted ? record : null);
+
 // ============================================================
 // CRUD SONGS
 // ============================================================
@@ -120,9 +129,7 @@ export function getAllSongs() {
     store.getAll().onsuccess = (e) => {
       result.value = e.target.result
         .filter((s) => !s.deleted) // S2 : masque les tombstones côté UI
-        .sort((a, b) =>
-          (a.title || '').localeCompare(b.title || '', 'fr', { sensitivity: 'base' })
-        );
+        .sort((a, b) => compareTitles(a.title || '', b.title || ''));
     };
     return result;
   });
@@ -131,7 +138,7 @@ export function getAllSongs() {
 export function getSong(id) {
   return tx(STORE, 'readonly', (store) => {
     const result = { value: null };
-    store.get(id).onsuccess = (e) => { result.value = e.target.result || null; };
+    store.get(id).onsuccess = (e) => { result.value = alive(e.target.result); };
     return result;
   });
 }
@@ -146,13 +153,9 @@ export function updateSong(song) {
 }
 
 export function deleteSong(id) {
-  // S2 : soft-delete (tombstone). On garde {deleted, deletedAt, updatedAt} au
-  // lieu d'effacer — sinon la sync last-write-wins ressuscite le morceau depuis
-  // un autre appareil qui l'a encore. getAllSongs() le masque, exportAll() le
-  // propage pour que la suppression voyage.
   const now = new Date().toISOString();
   return tx(STORE, 'readwrite', (store) => {
-    store.put({ id, deleted: true, deletedAt: now, updatedAt: now });
+    store.put(tombstone(id, now));
     return { value: id };
   });
 }
@@ -281,21 +284,30 @@ export function hasOnlyDemos(songs, setlists, metaKeys = []) {
 // Chacun laisse une trace de suppression, comme deleteSong : sans elle, la copie
 // automatique le ramènerait dans l'instant.
 function clearDemos(stores, songs, setlists, now, next = () => {}) {
-  const alive = (list) => new Set(list.filter((r) => !r.deleted).map((r) => r.id));
+  const living = (list) => new Set(list.filter(alive).map((r) => r.id));
   const erase = (store, locals, brought) => locals
     .filter((r) => r.demo && !brought.has(r.id))
-    .forEach(({ id }) => store.put({ id, deleted: true, deletedAt: now, updatedAt: now }));
-  let localSongs = [], metaKeys = [];
-  stores[STORE_META].getAllKeys().onsuccess = (e) => { metaKeys = e.target.result; };
-  stores[STORE].getAll().onsuccess = (e) => { localSongs = e.target.result; };
-  stores[STORE_SL].getAll().onsuccess = (e) => {
-    const localSetlists = e.target.result;
-    const brought = alive(songs);
-    if (brought.size && hasOnlyDemos(localSongs, localSetlists, metaKeys)) {
-      erase(stores[STORE], localSongs, brought);
-      erase(stores[STORE_SL], localSetlists, alive(setlists));
-    }
-    next();
+    .forEach(({ id }) => store.put(tombstone(id, now)));
+  const clear = () => {
+    let localSongs = [], metaKeys = [];
+    stores[STORE_META].getAllKeys().onsuccess = (e) => { metaKeys = e.target.result; };
+    stores[STORE].getAll().onsuccess = (e) => { localSongs = e.target.result; };
+    stores[STORE_SL].getAll().onsuccess = (e) => {
+      const localSetlists = e.target.result;
+      const brought = living(songs);
+      if (brought.size && hasOnlyDemos(localSongs, localSetlists, metaKeys)) {
+        erase(stores[STORE], localSongs, brought);
+        erase(stores[STORE_SL], localSetlists, living(setlists));
+      }
+      next();
+    };
+  };
+  // Un seul morceau à soi suffit à écarter la règle : inutile alors de relire toute la base.
+  stores[STORE].openCursor().onsuccess = (e) => {
+    const cursor = e.target.result;
+    if (!cursor) clear();
+    else if (hasOnlyDemos([cursor.value], [])) cursor.continue();
+    else next();
   };
 }
 
@@ -396,7 +408,7 @@ export function exportAllSetlists() {
 export function getSetlist(id) {
   return tx(STORE_SL, 'readonly', (store) => {
     const result = { value: null };
-    store.get(id).onsuccess = (e) => { result.value = e.target.result || null; };
+    store.get(id).onsuccess = (e) => { result.value = alive(e.target.result); };
     return result;
   });
 }
@@ -410,10 +422,9 @@ export function updateSetlist(sl) {
 }
 
 export function deleteSetlist(id) {
-  // S2 : soft-delete (tombstone), cf. deleteSong.
   const now = new Date().toISOString();
   return tx(STORE_SL, 'readwrite', (store) => {
-    store.put({ id, deleted: true, deletedAt: now, updatedAt: now });
+    store.put(tombstone(id, now));
     return { value: id };
   });
 }

@@ -1,6 +1,6 @@
 // programme.js — calculs du programme de concert (vue Setlists).
 // Fonctions pures : aucun DOM, aucune base, aucun effet de bord à l'import.
-import { normalizeBpm } from './drums.js?v=47';
+import { normalizeBpm } from './drums.js?v=48';
 
 // En dessous de trois tempos connus, un trait ne raconte rien : la courbe se cache.
 export const MIN_TEMPOS = 3;
@@ -57,4 +57,23 @@ export function durationLabel(count) {
 export function dropIndex(from, over, after) {
   const target = over + (after ? 1 : 0);
   return from < target ? target - 1 : target;
+}
+
+// Positions voisines du morceau joué. Une synchro peut raccourcir la liste pendant le
+// concert : la position se relit sur le morceau, sinon « suivant » en sautait un. Si c'est
+// lui qu'on a retiré, le suivant a pris sa place.
+export function neighbours(ids, songId, index) {
+  const at = ids.indexOf(songId);
+  if (at >= 0) return { at, prev: at - 1, next: at + 1 };
+  const gap = Math.min(index, ids.length);
+  return { at: index, prev: gap - 1, next: gap };
+}
+
+// Ordre et réglages d'un programme, sauf ceux du morceau affiché : ils voyagent déjà avec
+// l'état, les compter renverrait tout le programme à chaque appui sur ±½.
+export function programmeKey(songIds, overrides, currentId) {
+  return JSON.stringify(songIds.map((id) => {
+    const { semitones = 0, capo = 0 } = (id !== currentId && overrides?.[id]) || {};
+    return [id, semitones, capo];
+  }));
 }

@@ -1,30 +1,30 @@
 // sw.js — Service worker MuseDesk (app shell offline)
-const CACHE = 'musedesk-v53';
-// Les URLs versionnées (?v=47) doivent matcher EXACTEMENT celles requêtées par
+const CACHE = 'musedesk-v54';
+// Les URLs versionnées (?v=48) doivent matcher EXACTEMENT celles requêtées par
 // le navigateur, sinon cache.match() rate et on perd le offline.
 // Assets CORE : indispensables au shell offline → précache ATOMIQUE (addAll).
 // Si l'un manque, l'install échoue volontairement (on ne veut pas d'un shell cassé).
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=47',
-  './app.js?v=47',
-  './sync.js?v=47',
-  './db.js?v=47',
-  './parser.js?v=47',
-  './config.js?v=47',
-  './live.js?v=47',
-  './fsprovider.js?v=47',
-  './pdfimport.js?v=47',
-  './drums.js?v=47',
-  './drumplayer.js?v=47',
-  './midi.js?v=47',
-  './midisearch.js?v=47',
-  './getsongbpm.js?v=47',
-  './reccobeats.js?v=47',
-  './chords.js?v=47',
-  './programme.js?v=47',
-  './bibliotheque.js?v=47',
+  './styles.css?v=48',
+  './app.js?v=48',
+  './sync.js?v=48',
+  './db.js?v=48',
+  './parser.js?v=48',
+  './config.js?v=48',
+  './live.js?v=48',
+  './fsprovider.js?v=48',
+  './pdfimport.js?v=48',
+  './drums.js?v=48',
+  './drumplayer.js?v=48',
+  './midi.js?v=48',
+  './midisearch.js?v=48',
+  './getsongbpm.js?v=48',
+  './reccobeats.js?v=48',
+  './chords.js?v=48',
+  './programme.js?v=48',
+  './bibliotheque.js?v=48',
   './vendor/pdf.min.js',
   './vendor/pdf.worker.min.js',
   // Immuable (pas de ?v=) : même chemin relatif que le src: du @font-face

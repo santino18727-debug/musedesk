@@ -5,7 +5,7 @@
 // Le token OAuth est gardé EN MÉMOIRE uniquement — jamais persisté en localStorage.
 // ---------------------------------------------------------------------------
 
-import { exportAll, importAll, exportAllSetlists, importSetlists, readRecord, clearDemosFor } from './db.js?v=47';
+import { exportAll, importAll, exportAllSetlists, importSetlists, readRecord, clearDemosFor } from './db.js?v=48';
 
 // ============================================================
 // CONTRAT PROVIDER
@@ -33,6 +33,16 @@ export function isSyncEnabled() {
 
 export function getProvider() { return _provider; }
 
+// Le navigateur nomme ses erreurs de fichier et de réseau en anglais.
+export function syncErrorText(err) {
+  if (err?.name === 'NotFoundError') return 'le fichier a été déplacé ou supprimé.';
+  if (err?.name === 'NotAllowedError') return "l'accès au fichier a été refusé.";
+  if (err?.name === 'QuotaExceededError') return "il n'y a plus assez de place pour l'enregistrer.";
+  if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) return "le réseau n'a pas répondu.";
+  if (err instanceof DOMException || !err?.message) return 'le fichier est occupé ou illisible.';
+  return err.message;
+}
+
 // ============================================================
 // BOUCLE DE SYNCHRO (last-write-wins sur updatedAt)
 // ============================================================
@@ -57,45 +67,13 @@ async function _syncNowImpl() {
   const remoteSetlists = readable(remote?.setlists, 'setlist');
   await clearDemosFor(remoteSongs, remoteSetlists); // appareil neuf : ses exemples cèdent la place
 
-  // Merge songs : last-write-wins basé sur updatedAt
-  if (remoteSongs.length) {
-    const local = await exportAll();
-    const localMap = new Map();
-    local.forEach((s, idx) => localMap.set(s.id, { song: s, index: idx }));
-    const merged = [...local];
-
-    for (const rs of remoteSongs) {
-      const localData = localMap.get(rs.id);
-      if (!localData) {
-        // Nouveau depuis le remote
-        merged.push(rs);
-      } else {
-        const ls = localData.song;
-        if ((rs.updatedAt || '') > (ls.updatedAt || '')) {
-          // Remote plus récent
-          merged[localData.index] = rs;
-        }
-      }
-      // else : local plus récent ou égal → on garde le local
-    }
-    await importAll(merged);
-  }
-
-  // Merge setlists : last-write-wins PAR setlist (sur updatedAt).
-  // L'ancienne version écrasait aveuglément le local par le distant → une
-  // setlist modifiée localement et plus récente pouvait être perdue.
-  if (remoteSetlists.length) {
-    // S2 : inclure les tombstones locaux pour un LWW correct (sinon une setlist
-    // supprimée localement serait ressuscitée par une version distante ancienne).
-    const localSl = await exportAllSetlists();
-    const localMap = Object.fromEntries(localSl.map((s) => [s.id, s]));
-    const toWrite = [];
-    for (const rs of remoteSetlists) {
-      const ls = localMap[rs.id];
-      if (!ls || (rs.updatedAt || '') > (ls.updatedAt || '')) toWrite.push(rs);
-    }
-    if (toWrite.length) await importSetlists(toWrite);
-  }
+  // Last-write-wins, élément par élément : seul ce que la copie apporte de neuf est écrit.
+  // S2 : exportAll* inclut les suppressions locales, sinon une version distante ancienne
+  // ressusciterait l'élément.
+  const newSongs = newerThan(await exportAll(), remoteSongs);
+  if (newSongs.length) await importAll(newSongs);
+  const newSetlists = newerThan(await exportAllSetlists(), remoteSetlists);
+  if (newSetlists.length) await importSetlists(newSetlists);
 
   // --- PUSH ---
   // (tombstones inclus pour propager les suppressions, cf. db.exportAll*)
@@ -128,6 +106,18 @@ export function readable(list, type) {
   }
   return [...byId.values()];
 }
+
+// Ce que la copie apporte de neuf : absent ici, ou plus récent.
+export function newerThan(local, remote) {
+  const byId = new Map(local.map((r) => [r.id, r]));
+  return remote.filter((r) => !byId.has(r.id) || (r.updatedAt || '') > (byId.get(r.id).updatedAt || ''));
+}
+
+// Le fichier d'une copie, le même pour tous les fournisseurs : fsprovider.js refuse de lire,
+// donc d'écraser, un fichier sans date ou sans les deux listes.
+export const libraryFile = ({ songs, setlists }) => ({
+  version: 1, songs: songs || [], setlists: setlists || [], exportedAt: new Date().toISOString(),
+});
 
 // S3 : deux copies sont les mêmes si elles portent les mêmes éléments aux mêmes dates.
 export function sameCopy(a, b) {
@@ -293,14 +283,7 @@ export class GoogleDriveProvider extends SyncProvider {
 
   // --- Écrit (crée ou met à jour) le fichier library ---
   async push(data) {
-    const payload = JSON.stringify({
-      version:    1,
-      songs:      data.songs    || [],
-      setlists:   data.setlists || [],
-      exportedAt: new Date().toISOString(),
-    });
-
-    const blob     = new Blob([payload], { type: 'application/json' });
+    const blob     = new Blob([JSON.stringify(libraryFile(data))], { type: 'application/json' });
     const fileId   = await this._findFileId();
     const metadata = { name: DRIVE_FILE_NAME, mimeType: 'application/json' };
 
