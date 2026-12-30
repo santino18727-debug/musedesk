@@ -415,3 +415,44 @@ statuts, les boîtes imbriquées des Réglages.
 
 **Verdict attendu, à confirmer sur la vraie tablette**
 - Avec le clavier tactile ouvert, la grille et l'aperçu restent utilisables l'un à côté de l'autre.
+
+---
+
+### Plan des écrans restants, étape 5 : Mode Pupitre, suiveur et métronome (2026-12-30) : ⏳ EN ATTENTE DU VERDICT
+
+**Intention** : le code se vise de loin, le suiveur n'a sous les yeux que sa musique, et le métronome se
+lit d'un coup d'œil. `?v=47` / `CACHE musedesk-v53`.
+
+**Fait**
+- **Fenêtre du meneur** : un grand code en tracé, encre sur vélin, et une case allumée par pupitre
+  connecté. Le programme partagé est nommé. Chaque bouton n'apparaît que s'il sert, et tient entier au
+  téléphone. Presse-papiers refusé : le lien se montre, prêt à être copié à la main.
+- **Écran du suiveur** : les commandes du meneur disparaissent au lieu d'être grisées. L'état tient dans
+  la barre, et le pied de page annonce le morceau suivant, sa tonalité et son capo.
+- **Métronome** : grands chiffres alignés, les quatre temps de la mesure, des boutons de 44 px, et une
+  bulle dont la pointe vise le tempo à toutes les largeurs (`placeMetroPop`).
+- **Ligne de progression** : sortie de la grille, elle ne part plus avec la première page en deux colonnes.
+- **Panneau du ton** : la rangée de 0 à 5 dit enfin « Capo ».
+
+**Réparé en chemin**
+- Le suiveur restait sur l'ancien morceau quand le meneur en ouvrait un hors programme, ou le retouchait
+  (`needsSnapshot`). Il restait aussi sur la première page en deux colonnes (`readerProgress`).
+- En deux colonnes, le morceau suivant s'ouvrait à la page où finissait le précédent, souvent sa
+  dernière. Les pages suivies se calent sur une ligne de la grille (`firstLineOfPage`) : un téléphone
+  et une tablette n'ont pas le même nombre de pages.
+- Un capo réglé, un ordre changé ou un morceau retiré pendant la session arrivent aux pupitres
+  (`programmeKey`). Un programme de plus de 256 Ko, que le relais refuse, part en plusieurs fois
+  (`fitSnapshot`).
+- La grille du suiveur se redessinait à chaque cran de défilement.
+- Régler le tempo puis passer au morceau suivant dans la seconde perdait le réglage (`flushBpm`).
+- Régler le ton d'un morceau pendant l'envoi du programme : le réglage passait pour parti et « Ensuite »
+  gardait l'ancien. L'état part désormais avant le programme, le morceau suivant n'attend plus.
+- Entre 900 et 1100 px, et en portrait pendant un concert, le Lecteur n'avait plus de titre : ses
+  boutons lui prenaient toute la place. Ils ont leur ligne, et la grille ne saute plus avec eux.
+
+**Retiré** : les émojis de la fenêtre et du bouton, l'image floue du code, le champ du lien toujours
+visible, les pastilles `.drive-status`.
+
+**Verdict attendu, à confirmer sur deux vraies tablettes**
+- Le code se lit à deux mètres, dans le noir.
+- Le pied de page laisse le temps de poser le capo suivant.

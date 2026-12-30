@@ -5,7 +5,7 @@
 // Le token OAuth est gardé EN MÉMOIRE uniquement — jamais persisté en localStorage.
 // ---------------------------------------------------------------------------
 
-import { exportAll, importAll, exportAllSetlists, importSetlists, readRecord, clearDemosFor } from './db.js?v=46';
+import { exportAll, importAll, exportAllSetlists, importSetlists, readRecord, clearDemosFor } from './db.js?v=47';
 
 // ============================================================
 // CONTRAT PROVIDER

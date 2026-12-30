@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <title>MuseDesk</title>
-  <link rel="stylesheet" href="./styles.css?v=46" />
+  <link rel="stylesheet" href="./styles.css?v=47" />
   <!-- Audit A11y — le voile d'ouverture (#boot-veil, z-index 95, background
        OPAQUE) n'est retiré du DOM que par playBootSequence(). Sans scripts il
        reste en place et recouvre INTÉGRALEMENT le <noscript> du body, qui est
@@ -158,6 +158,7 @@
       <symbol id="ico-restore" viewBox="0 0 20 20"><path d="M10 3.5V13M6.2 9.2L10 13l3.8-3.8M3.5 12.5v4h13v-4"/></symbol>
       <symbol id="ico-link" viewBox="0 0 20 20"><path d="M8.3 11.7l3.4-3.4M9 5.8l1.7-1.7a3.6 3.6 0 0 1 5.2 5.2L14.2 11M11 14.2l-1.7 1.7a3.6 3.6 0 0 1-5.2-5.2L5.8 9"/></symbol>
       <symbol id="ico-cloud" viewBox="0 0 20 20"><path d="M6 15.5a3.6 3.6 0 0 1-.4-7.2 4.8 4.8 0 0 1 9.2.4 3.4 3.4 0 0 1-.4 6.8z"/></symbol>
+      <symbol id="ico-stand" viewBox="0 0 20 20"><path d="M3.2 5.2L10 3.4l6.8 1.8v6L10 9.6l-6.8 1.6z"/><path d="M10 9.6v7M6.8 16.6h6.4"/></symbol>
       <symbol id="ico-lyre" viewBox="0 0 24 24"><path d="M5.5 3.5c-1.4 4 2.8 6 1 11.5C5.8 18 8.6 20.5 12 20.5s6.2-2.5 5.5-5.5c-1.8-5.5 2.4-7.5 1-11.5"/><path d="M6.4 6.2h11.2M10 6.2v14M12 6.2v14.3M14 6.2v14"/></symbol>
       <symbol id="ico-grip" viewBox="0 0 20 20"><g fill="currentColor" stroke="none"><circle cx="7" cy="5" r="1.4"/><circle cx="13" cy="5" r="1.4"/><circle cx="7" cy="10" r="1.4"/><circle cx="13" cy="10" r="1.4"/><circle cx="7" cy="15" r="1.4"/><circle cx="13" cy="15" r="1.4"/></g></symbol>
     </defs>
@@ -167,7 +168,8 @@
        role=status sur le SEUL texte : le bouton « Quitter » ne doit pas être
        ré-annoncé ni voir son focus détruit à chaque changement d'état (Issue 9). -->
   <div id="follower-banner" class="follower-banner" hidden>
-    <span id="follower-banner-text" role="status"></span>
+    <span class="follower-state" role="status"></span>
+    <button type="button" class="btn follower-leave">Quitter le suivi</button>
   </div>
   <!-- Annonce lecteur d'écran (follower) : changement de morceau piloté par le leader -->
   <div id="follower-announcer" class="sr-only" aria-live="polite"></div>
@@ -295,7 +297,7 @@
 
     <!-- Toolbar -->
     <div class="toolbar">
-      <button id="btn-back" class="btn">← Retour</button>
+      <button id="btn-back" class="btn" aria-label="Retour">←<span>Retour</span></button>
       <div class="title-wrap">
         <!-- h1 : heading de la vue lecteur ; .title garde le rendu (font/size), le reset global annule les marges.
              Boucle Atelier (Éclat B) — item 2 : titre isolé dans son PROPRE span (l'artiste dans un second) —
@@ -308,6 +310,8 @@
         <span id="reader-setpos" class="key-badge" style="display:none" title="Position dans la setlist"></span>
       </div>
       <div class="tools">
+        <!-- Écran du suiveur : son état et sa sortie, à la place des commandes du meneur. -->
+        <span id="follower-state" class="follower-state" role="status"></span>
         <button id="btn-font-dec" class="btn">A−</button>
         <button id="btn-font-inc" class="btn">A+</button>
         <button id="btn-twocol" class="btn" aria-pressed="false">⊞ 2 col.</button>
@@ -320,7 +324,8 @@
         <button id="btn-scroll" class="btn" aria-pressed="false" title="Lecture / pause du défilement (Espace)">▶ Scroll</button>
         <div class="divider"></div>
         <button id="btn-edit-song" class="btn" title="Éditer ce morceau">✎ Éditer</button>
-        <button id="btn-pupitre" class="btn" title="Partager en direct vers d'autres pupitres" hidden>📡 Mode Pupitre</button>
+        <button id="btn-pupitre" class="btn" title="Partager en direct vers d'autres pupitres" hidden><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-stand"/></svg><span>Mode Pupitre</span></button>
+        <button type="button" class="btn follower-leave" aria-label="Quitter le suivi">Quitter<span>le suivi</span></button>
       </div>
     </div>
 
@@ -340,6 +345,11 @@
       <div class="tap r" aria-hidden="true">›</div>
       <!-- « Le Conducteur » : plan du morceau + doigtés, rempli par renderConductor().
            Affiché seulement sur écran large, une colonne (cf. styles.css). -->
+      <!-- Avancement dans le morceau : hors de la grille, sinon il part avec la première
+           page en deux colonnes. Renfort visuel du défilement, jamais annoncé. -->
+      <div class="reader-rail" aria-hidden="true"><div class="reader-rail-fill"></div></div>
+      <!-- Suiveur : le morceau d'après, pour préparer son capo pendant la fin de celui-ci. -->
+      <div id="follower-next" class="follower-next" hidden></div>
       <aside id="conductor" class="conductor" aria-label="Plan du morceau et accords">
         <div class="conductor-part" id="conductor-plan">
           <h2>Plan du morceau</h2>
@@ -366,7 +376,8 @@
           <button class="btn" id="btn-t-up" aria-label="Transposer un demi-ton plus haut">+½</button>
         </div>
       </div>
-      <div class="capo" id="capo-row">
+      <h4 id="capo-label">Capo</h4>
+      <div class="capo" id="capo-row" role="group" aria-labelledby="capo-label">
         <span class="on" data-capo="0">0</span>
         <span data-capo="1">1</span>
         <span data-capo="2">2</span>
@@ -429,6 +440,9 @@
     <!-- Popover Métronome -->
     <div id="metronome-popover" class="metro-pop" hidden>
       <div class="metro-bpm-display" id="metro-bpm-display">90</div>
+      <div class="metro-unit">battements par minute</div>
+      <!-- Les quatre temps de la mesure : le premier est accentué, à l'oreille comme ici. -->
+      <div class="metro-beats" id="metro-beats" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></div>
       <div class="metro-controls">
         <button class="btn metro-step" id="metro-minus5" aria-label="Moins 5 BPM">−5</button>
         <button class="btn metro-step" id="metro-minus1" aria-label="Moins 1 BPM">−1</button>
@@ -436,8 +450,8 @@
         <button class="btn metro-step" id="metro-plus5" aria-label="Plus 5 BPM">+5</button>
       </div>
       <div class="metro-actions">
-        <button class="btn metro-tap" id="metro-tap">Tap</button>
-        <button class="btn btn-primary metro-playstop" id="metro-playstop">▶ Play</button>
+        <button class="btn metro-tap" id="metro-tap" title="Taper le tempo en rythme">Taper</button>
+        <button class="btn btn-primary metro-playstop" id="metro-playstop">Lancer</button>
       </div>
     </div>
 
@@ -723,33 +737,29 @@
   </dialog>
 
   <!-- =================== DIALOGUE MODE PUPITRE (QR) =================== -->
-  <dialog id="pupitre-dialog" class="dialog" aria-labelledby="pupitre-dialog-title">
-    <!-- A11y : même patron que #setlist-dialog / #picker-dialog (itér.4) — sans nom
-         accessible, un lecteur d'écran annonce « dialogue » tout court. L'antenne est
-         décorative : aria-hidden pour que le nom soit « Mode Pupitre », pas
-         « satellite antenne Mode Pupitre ». -->
-    <h2 id="pupitre-dialog-title"><span aria-hidden="true">📡</span> Mode Pupitre</h2>
-    <p class="settings-help">
-      Les autres musiciens scannent ce QR code avec l'appareil photo de leur tablette
-      pour suivre <strong>en direct, en lecture seule</strong>, ce que tu joues.
-    </p>
-    <div id="pupitre-status" class="drive-status status-off" role="status" style="margin-bottom:12px;">Connexion…</div>
-    <div id="pupitre-qr" class="pupitre-qr" role="img" aria-label="QR code du lien de session"></div>
-    <div class="pupitre-link-row">
-      <!-- Rendu couvert par .dialog input (styles.css) : plus d'inline redondant -->
-      <input id="pupitre-url" type="text" readonly aria-label="Lien de la session" style="width:100%" />
-    </div>
-    <p id="pupitre-peers" class="settings-help" role="status" style="margin-top:8px;">0 pupitre connecté</p>
-    <div class="dialog-actions">
-      <button type="button" id="pupitre-end" class="btn btn-danger" style="margin-right:auto">⏹ Terminer la session</button>
-      <button type="button" id="pupitre-copy" class="btn">📋 Copier le lien</button>
-      <button type="button" id="pupitre-close" class="btn btn-primary">Fermer</button>
+  <dialog id="pupitre-dialog" class="dialog stand-dialog" aria-labelledby="pupitre-dialog-title">
+    <!-- Le code d'abord : c'est lui qu'on tend aux autres, à bout de bras. -->
+    <div id="pupitre-qr" class="pupitre-qr"></div>
+    <div class="stand-side">
+      <h2 id="pupitre-dialog-title">Mode Pupitre</h2>
+      <p class="lede">Les autres musiciens visent ce code avec leur appareil photo. Leur écran suit alors le tien, en direct.</p>
+      <div id="pupitre-stands" class="stands" aria-hidden="true"></div>
+      <p id="pupitre-status" class="stand-status" role="status"></p>
+      <p id="pupitre-note" class="stand-note" role="status"></p>
+      <!-- Seulement quand le presse-papiers est refusé : le lien reste copiable à la main. -->
+      <input id="pupitre-url" type="text" readonly aria-label="Lien de la session" hidden />
+      <div class="dialog-actions">
+        <button type="button" id="pupitre-copy" class="btn"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-link"/></svg><span>Copier le lien</span></button>
+        <button type="button" id="pupitre-retry" class="btn" hidden>Réessayer</button>
+        <button type="button" id="pupitre-end" class="btn btn-danger">Terminer</button>
+        <button type="button" id="pupitre-close" class="btn btn-primary" autofocus>Fermer</button>
+      </div>
     </div>
   </dialog>
 
   <!-- Lib QR (kazuhikoarase/qrcode-generator, MIT) — script CLASSIQUE volontairement
        (pas module) : expose le global `qrcode` attendu par renderPupitreQR. Charger AVANT app.js. -->
   <script src="./vendor/qrcode.min.js"></script>
-  <script type="module" src="./app.js?v=46"></script>
+  <script type="module" src="./app.js?v=47"></script>
 </body>
 </html>
