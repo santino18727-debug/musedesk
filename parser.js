@@ -94,11 +94,18 @@ function parseChordOverLyric(chordLine, lyricLine) {
 
 // --- Parsing complet d'un morceau ------------------------------------------
 // Retourne une liste d'items : { type:'section'|'line'|'space', ... }
-export function parseSong(raw) {
+export function parseSong(raw) { return readSheet(raw).items; }
+
+// Pour chaque item de parseSong, la ligne de la grille où il commence.
+export function sourceLines(raw) { return readSheet(raw).starts; }
+
+function readSheet(raw) {
   const lines = String(raw || '').split(/\r?\n/);
   const out = [];
+  const starts = [];
 
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 0; i < lines.length; i++) { // un tour = un item, jamais zéro ni deux
+    starts.push(i);
     const line = lines[i];
     const trimmed = line.trim();
 
@@ -149,7 +156,7 @@ export function parseSong(raw) {
     out.push({ type: 'line', segments: [{ chord: '', text: line }] });
   }
 
-  return out;
+  return { items: out, starts };
 }
 
 // --- Transposition ----------------------------------------------------------
@@ -215,6 +222,18 @@ export function detectKey(raw) {
     }
   }
   return best;
+}
+
+// Ce que l'app a compris d'une grille : accords différents, parties titrées, tonalité.
+export function sheetSummary(raw) {
+  const chords = new Set();
+  let parts = 0;
+  for (const item of parseSong(raw)) {
+    if (item.type === 'section') parts += 1;
+    if (item.type !== 'line') continue;
+    for (const { chord } of item.segments) if (chord && isChord(chord) && !/^N\.?C/.test(chord)) chords.add(chord);
+  }
+  return { chords: chords.size, parts, key: detectKey(raw) };
 }
 
 // --- Rendu d'une liste de segments ------------------------------------------

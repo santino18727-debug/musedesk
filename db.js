@@ -83,7 +83,8 @@ function tx(stores, mode, fn) {
           return;
         }
         transaction.oncomplete = () => resolve(result.value);
-        transaction.onerror   = () => reject(transaction.error);
+        // L'échec d'une demande remonte ici AVANT que la transaction ne porte l'erreur.
+        transaction.onerror   = (e) => reject(e.target.error || transaction.error);
         transaction.onabort   = () => reject(transaction.error);
       })
   );
@@ -105,6 +106,7 @@ export function addSong(data) {
     createdAt: now,
     updatedAt: now,
     syncState: 'local',
+    ...(data.demo && { demo: true }),
   };
   return tx(STORE, 'readwrite', (store) => {
     store.add(song);
@@ -264,6 +266,47 @@ export function putBackSongs(local, incoming, revived, now) {
   return changed ? { ...local, songIds, overrides, updatedAt: now } : null;
 }
 
+// Un appareil neuf n'a que les exemples du premier lancement, jamais touchés. Ils
+// s'effacent devant une copie : chaque appareil a tiré ses propres identifiants, les
+// exemples de l'autre seraient venus en double. Dès qu'un seul élément est à toi, rien
+// ne part. Une partie de batterie jointe (metaKeys, « drum-midi:<id> ») ne change pas la
+// date du morceau, mais c'est déjà du travail.
+export function hasOnlyDemos(songs, setlists, metaKeys = []) {
+  const joined = new Set(metaKeys.map((key) => String(key).replace(/^[^:]*:/, '')));
+  const untouched = (r) => r.demo && r.createdAt === r.updatedAt && !joined.has(r.id);
+  return [...songs, ...setlists].every((r) => r.deleted || untouched(r));
+}
+
+// Efface les exemples d'un appareil neuf que la copie n'apporte pas, puis appelle next.
+// Chacun laisse une trace de suppression, comme deleteSong : sans elle, la copie
+// automatique le ramènerait dans l'instant.
+function clearDemos(stores, songs, setlists, now, next = () => {}) {
+  const alive = (list) => new Set(list.filter((r) => !r.deleted).map((r) => r.id));
+  const erase = (store, locals, brought) => locals
+    .filter((r) => r.demo && !brought.has(r.id))
+    .forEach(({ id }) => store.put({ id, deleted: true, deletedAt: now, updatedAt: now }));
+  let localSongs = [], metaKeys = [];
+  stores[STORE_META].getAllKeys().onsuccess = (e) => { metaKeys = e.target.result; };
+  stores[STORE].getAll().onsuccess = (e) => { localSongs = e.target.result; };
+  stores[STORE_SL].getAll().onsuccess = (e) => {
+    const localSetlists = e.target.result;
+    const brought = alive(songs);
+    if (brought.size && hasOnlyDemos(localSongs, localSetlists, metaKeys)) {
+      erase(stores[STORE], localSongs, brought);
+      erase(stores[STORE_SL], localSetlists, alive(setlists));
+    }
+    next();
+  };
+}
+
+// La même règle pour la synchro, avant de fusionner ce qu'elle vient de lire.
+export function clearDemosFor(songs, setlists) {
+  return tx([STORE, STORE_SL, STORE_META], 'readwrite', (stores) => {
+    clearDemos(stores, songs, setlists, new Date().toISOString());
+    return { value: undefined };
+  });
+}
+
 // Fusionne une copie dans la base, en une seule transaction : tout passe ou rien.
 // Rend le nombre d'éléments (hors suppressions) écrits et gardés, par type, et le
 // nombre d'enregistrements illisibles laissés de côté.
@@ -282,7 +325,7 @@ export function restoreBackup({ songs, setlists }) {
   }
   const revived = new Set();
   const result = { value: { songs: { written: 0, kept: 0 }, setlists: { written: 0, kept: 0 }, skipped } };
-  return tx([STORE, STORE_SL], 'readwrite', (stores) => {
+  return tx([STORE, STORE_SL, STORE_META], 'readwrite', (stores) => {
     const merge = (store, list, count, decide) => {
       for (const incoming of list) {
         store.get(incoming.id).onsuccess = (e) => {
@@ -292,14 +335,16 @@ export function restoreBackup({ songs, setlists }) {
         };
       }
     };
-    // Les réponses d'une transaction arrivent dans l'ordre des demandes : tous les
-    // morceaux sont tranchés avant la première setlist.
-    merge(stores[STORE], newSongs, result.value.songs, (local, incoming) => {
-      if (local && local.deleted && !incoming.deleted) revived.add(incoming.id);
-      return pickRestored(local, incoming, now);
+    clearDemos(stores, newSongs, newSetlists, now, () => {
+      // Les réponses d'une transaction arrivent dans l'ordre des demandes : tous les
+      // morceaux sont tranchés avant la première setlist.
+      merge(stores[STORE], newSongs, result.value.songs, (local, incoming) => {
+        if (local && local.deleted && !incoming.deleted) revived.add(incoming.id);
+        return pickRestored(local, incoming, now);
+      });
+      merge(stores[STORE_SL], newSetlists, result.value.setlists, (local, incoming) =>
+        pickRestored(local, incoming, now) || putBackSongs(local, incoming, revived, now));
     });
-    merge(stores[STORE_SL], newSetlists, result.value.setlists, (local, incoming) =>
-      pickRestored(local, incoming, now) || putBackSongs(local, incoming, revived, now));
     return result;
   });
 }
@@ -317,6 +362,7 @@ export function addSetlist(data) {
     overrides: data.overrides || {},
     createdAt: now,
     updatedAt: now,
+    ...(data.demo && { demo: true }),
   };
   return tx(STORE_SL, 'readwrite', (store) => {
     store.add(sl);

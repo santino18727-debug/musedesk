@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickRestored, putBackSongs, readRecord } from './db.js';
+import { pickRestored, putBackSongs, readRecord, hasOnlyDemos } from './db.js';
 
 const NOW = '2026-12-30T12:00:00.000Z';
 const song = (updatedAt, extra = {}) => ({ id: 'a', title: 'Creep', updatedAt, ...extra });
@@ -79,4 +79,23 @@ test('un morceau aux champs mal types est remis en etat', () => {
 test('une setlist sans liste de morceaux est remise en etat', () => {
   const r = readRecord({ id: 's', name: 'Jam', updatedAt: 5 }, 'setlist');
   assert.deepEqual([r.name, r.songIds, r.overrides, r.updatedAt], ['Jam', [], {}, '']);
+});
+
+const demo = (id, more = {}) => ({ id, demo: true, createdAt: NOW, updatedAt: NOW, ...more });
+
+test('un appareil neuf n a que des exemples intacts, suppressions comprises', () => {
+  assert.equal(hasOnlyDemos([demo('a'), demo('b')], [demo('s')]), true);
+  assert.equal(hasOnlyDemos([], []), true);
+  assert.equal(hasOnlyDemos([demo('a'), { id: 'b', deleted: true, updatedAt: NOW }], []), true);
+});
+
+test('un exemple modifie, un morceau ou une setlist a soi, et l appareil n est plus neuf', () => {
+  assert.equal(hasOnlyDemos([demo('a', { updatedAt: '2027-01-01T00:00:00Z' })], []), false);
+  assert.equal(hasOnlyDemos([demo('a'), { id: 'b', createdAt: NOW, updatedAt: NOW }], []), false);
+  assert.equal(hasOnlyDemos([demo('a')], [{ id: 's', createdAt: NOW, updatedAt: NOW }]), false);
+});
+
+test('une partie de batterie jointe a un exemple compte deja comme du travail', () => {
+  assert.equal(hasOnlyDemos([demo('a'), demo('b')], [], ['fs-handle', 'drum-midi:zzz']), true);
+  assert.equal(hasOnlyDemos([demo('a'), demo('b')], [], ['drum-midi:b']), false);
 });

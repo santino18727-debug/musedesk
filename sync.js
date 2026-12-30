@@ -5,7 +5,7 @@
 // Le token OAuth est gardé EN MÉMOIRE uniquement — jamais persisté en localStorage.
 // ---------------------------------------------------------------------------
 
-import { exportAll, importAll, getAllSetlists, exportAllSetlists, importSetlists } from './db.js?v=45';
+import { exportAll, importAll, exportAllSetlists, importSetlists, readRecord, clearDemosFor } from './db.js?v=46';
 
 // ============================================================
 // CONTRAT PROVIDER
@@ -53,8 +53,9 @@ async function _syncNowImpl() {
 
   // --- PULL ---
   const remote = await _provider.pull();
-  const remoteSongs    = remote?.songs    || [];
-  const remoteSetlists = remote?.setlists || [];
+  const remoteSongs    = readable(remote?.songs, 'song');
+  const remoteSetlists = readable(remote?.setlists, 'setlist');
+  await clearDemosFor(remoteSongs, remoteSetlists); // appareil neuf : ses exemples cèdent la place
 
   // Merge songs : last-write-wins basé sur updatedAt
   if (remoteSongs.length) {
@@ -101,15 +102,13 @@ async function _syncNowImpl() {
   const localSongs    = await exportAll();
   const localSetlists = await exportAllSetlists();
 
-  // S3 : ne ré-uploader que si le contenu a changé depuis le dernier push réussi.
-  // Évite un upload multipart complet de toute la bibliothèque à chaque toggle
-  // favori/edit (déclenché toutes les 2,5 s) quand rien n'a bougé.
-  const sig = _pushSignature(localSongs, localSetlists);
-  if (sig === _lastPushSig) {
+  // S3 : ne ré-uploader que ce que la destination n'a pas déjà. On compare à ce qui
+  // vient d'y être LU, pas au dernier envoi : un fichier changé, vidé ou recréé entre
+  // deux copies resterait sinon vide sous un statut « À jour ».
+  if (sameCopy({ songs: remoteSongs, setlists: remoteSetlists }, { songs: localSongs, setlists: localSetlists })) {
     return { ok: true, pulled: remoteSongs.length, pushed: 0, skippedPush: true };
   }
   await _provider.push({ songs: localSongs, setlists: localSetlists });
-  _lastPushSig = sig;
 
   return {
     ok: true,
@@ -118,12 +117,22 @@ async function _syncNowImpl() {
   };
 }
 
-// S3 : signature compacte (id:updatedAt triés) du jeu de données à pousser.
-let _lastPushSig = null;
-function _pushSignature(songs, setlists) {
-  const a = songs.map((s) => s.id + ':' + (s.updatedAt || '')).sort().join('|');
-  const b = setlists.map((s) => s.id + ':' + (s.updatedAt || '')).sort().join('|');
-  return a + '##' + b;
+// Ce qui vient d'un fichier passe par le même filtre qu'une restauration : un titre en
+// nombre, écrit tel quel, empêchait l'application de démarrer. Un identifiant en double
+// garde sa version la plus récente.
+export function readable(list, type) {
+  const byId = new Map();
+  for (const raw of Array.isArray(list) ? list : []) {
+    const record = readRecord(raw, type);
+    if (record && !(byId.get(record.id)?.updatedAt >= record.updatedAt)) byId.set(record.id, record);
+  }
+  return [...byId.values()];
+}
+
+// S3 : deux copies sont les mêmes si elles portent les mêmes éléments aux mêmes dates.
+export function sameCopy(a, b) {
+  const sign = (list) => list.map((r) => `${r.id}:${r.updatedAt || ''}`).sort().join('|');
+  return sign(a.songs) === sign(b.songs) && sign(a.setlists) === sign(b.setlists);
 }
 
 // ============================================================
@@ -160,7 +169,7 @@ export class GoogleDriveProvider extends SyncProvider {
       script.async = true;
       script.defer = true;
       script.onload  = resolve;
-      script.onerror = () => reject(new Error('Impossible de charger le SDK Google Identity Services'));
+      script.onerror = () => reject(new Error('Google ne répond pas.'));
       document.head.appendChild(script);
     });
 
@@ -188,7 +197,7 @@ export class GoogleDriveProvider extends SyncProvider {
     return new Promise((resolve, reject) => {
       this._tokenClient.callback = (response) => {
         if (response.error) {
-          reject(new Error(`Erreur OAuth : ${response.error}`));
+          reject(new Error(`Google a refusé (${response.error}).`));
           return;
         }
         // ⚠️ Token gardé EN MÉMOIRE uniquement
@@ -247,8 +256,10 @@ export class GoogleDriveProvider extends SyncProvider {
     if (res.status === 401) {
       // Token expiré — on efface (l'utilisateur devra se reconnecter)
       this._token = null;
-      throw new Error('Token Google expiré — veuillez vous reconnecter');
+      throw new Error('la connexion à Google a expiré. Reconnecte-toi.');
     }
+    // Une lecture ratée ne doit pas passer pour un Drive vide : la copie l'écraserait.
+    if (!res.ok) throw new Error(`Google n'a pas répondu (erreur ${res.status}). Réessaie plus tard.`);
     return res;
   }
 

@@ -1,23 +1,23 @@
 // app.js — Orchestration complète de MuseDesk
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
-import * as db from './db.js?v=45';
-import { renderSongHTML, detectKey, transposeChord, parseSong, isChord, foldText } from './parser.js?v=45';
-import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=45';
-import { LocalFolderProvider } from './fsprovider.js?v=45';
-import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=45';
-import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=45';
-import * as live from './live.js?v=45';
-import { findChord, barreSpan } from './chords.js?v=45';
+import * as db from './db.js?v=46';
+import { renderSongHTML, sheetSummary, sourceLines, detectKey, transposeChord, parseSong, isChord, foldText } from './parser.js?v=46';
+import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=46';
+import { LocalFolderProvider } from './fsprovider.js?v=46';
+import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=46';
+import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=46';
+import * as live from './live.js?v=46';
+import { findChord, barreSpan } from './chords.js?v=46';
 import { DRUM_STYLES, normalizeDrums, normalizeBpm, bpmFromTaps, generateBar, pickSample, beatsPerBar, KIT_SAMPLES,
-  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=45';
-import { tempoCurve, durationLabel, dropIndex, MIN_TEMPOS } from './programme.js?v=45';
-import { fifthOf, dialKey, dialSegments, ALPHABET, letterOf, sortByLetter, plates } from './bibliotheque.js?v=45';
-import { createDrumPlayer } from './drumplayer.js?v=45';
-import { parseMidi, buildDrumTrack } from './midi.js?v=45';
-import { findMidi } from './midisearch.js?v=45';
-import { fetchSongBpm } from './getsongbpm.js?v=45';
-import { fetchReccoBpm } from './reccobeats.js?v=45';
+  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=46';
+import { tempoCurve, durationLabel, dropIndex, MIN_TEMPOS } from './programme.js?v=46';
+import { fifthOf, dialKey, dialSegments, ALPHABET, letterOf, sortByLetter, plates } from './bibliotheque.js?v=46';
+import { createDrumPlayer } from './drumplayer.js?v=46';
+import { parseMidi, buildDrumTrack } from './midi.js?v=46';
+import { findMidi } from './midisearch.js?v=46';
+import { fetchSongBpm } from './getsongbpm.js?v=46';
+import { fetchReccoBpm } from './reccobeats.js?v=46';
 
 // ============================================================
 // ÉTAT APPLICATIF
@@ -103,6 +103,7 @@ function playableIds(sl) {
 const $ = (sel) => document.querySelector(sel);
 // Pictogramme au trait, tiré des symboles #ico-… d'index.html. Toujours décoratif :
 // le bouton qui le porte dit son action en toutes lettres (texte ou aria-label).
+const countOf = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 const picto = (name) => `<svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-${name}"/></svg>`;
 
 // Mémoïsation de detectKey : parseSong est coûteux et était rappelé pour
@@ -696,12 +697,13 @@ async function seedIfEmpty() {
   // Ajouter les morceaux de démo
   const songIds = [];
   for (const s of DEMO_SONGS) {
-    const added = await db.addSong(s);
+    const added = await db.addSong({ ...s, demo: true });
     songIds.push(added.id);
   }
 
   // Créer une setlist de démo avec les 4 premiers
   await db.addSetlist({
+    demo: true,
     name: 'Jam vendredi',
     songIds: songIds.slice(0, 4),
     overrides: {
@@ -2668,11 +2670,92 @@ function openPickerDialog(sl) {
 }
 
 // ============================================================
-// DIALOGUE IMPORT
+// DIALOGUE AJOUTER UN MORCEAU
 // ============================================================
 function openImportDialog() {
-  $('#import-dialog').showModal();
-  $('#imp-title').focus();
+  $('#import-dialog').showModal(); // avant la composition : fermé, rien n'a de hauteur
+  composePreview();
+  $('#imp-content').focus();
+}
+
+// Ligne d'état d'un dialogue : vide, elle ne prend pas de place. tone = '' | 'ok' | 'error'.
+function setDialogStatus(id, text, tone = '') {
+  const el = $(id);
+  el.textContent = text;
+  el.className = `dialog-status ${tone}`.trim();
+}
+
+// La page se compose pendant la frappe, telle que le Lecteur la montrera : une grille
+// mal alignée se voit avant d'être rangée.
+function composePreview({ typing = false } = {}) {
+  const raw = $('#imp-content').value;
+  const empty = !raw.trim();
+  const { chords, parts, key } = sheetSummary(raw);
+  $('#imp-page').innerHTML = empty
+    ? '<p class="page-empty"><svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-pupitre"/></svg>La page se composera ici.</p>'
+    : renderSongHTML(raw);
+  const count = empty ? '' : !chords ? 'Aucun accord reconnu'
+    : countOf(chords, 'accord') + (parts ? `, ${countOf(parts, 'partie')}` : '');
+  if ($('#imp-count').textContent !== count) $('#imp-count').textContent = count; // sinon relu à chaque lettre
+  const plate = $('#imp-key');
+  plate.innerHTML = key ? escapeHTML(key) : picto('note');
+  plate.classList.toggle('tight', key.length > 2);
+  const fifth = fifthOf(key);
+  if (fifth === null) delete plate.dataset.fifth; else plate.dataset.fifth = fifth;
+  _sheetStarts = empty ? [] : sourceLines(raw);
+  // Une annulation laisse le passage rétabli sélectionné : la page suit alors la grille.
+  const { selectionStart, selectionEnd } = $('#imp-content');
+  if (typing && selectionStart === selectionEnd) showTypedLine(); else followSheet();
+}
+
+// --- La page suit la grille, ligne à ligne : une ligne d'accords et ses paroles n'en
+// font qu'une sur la page, les deux volets n'ont donc jamais les mêmes proportions.
+let _sheetStarts = [];  // ligne de la grille où commence chaque bloc de la page
+let _composing = 0;     // composition en attente pendant la frappe
+let _sheetTop = 0;      // défilement de la grille déjà suivi
+
+// Hauteur, dans la page, d'une ligne de la grille (fractions comprises), et longueur de
+// la plus longue ligne du bloc.
+function pageYOf(line) {
+  const page = $('#imp-page');
+  const next = _sheetStarts.findIndex((start) => start > line);
+  const i = (next === -1 ? _sheetStarts.length : next) - 1;
+  const block = page.children[i];
+  if (!block) return { top: 0, bottom: 0, at: 0, wide: 1 };
+  const box = block.getBoundingClientRect();
+  const top = box.top - page.getBoundingClientRect().top - page.clientTop + page.scrollTop;
+  const rows = $('#imp-content').value.split('\n').slice(_sheetStarts[i], next === -1 ? undefined : _sheetStarts[next]);
+  return { top, bottom: top + box.height, at: top + box.height * Math.min(1, (line - _sheetStarts[i]) / rows.length),
+    wide: Math.max(1, ...rows.map((row) => row.length)) };
+}
+
+// Pendant la frappe : la ligne où l'on écrit reste sous les yeux.
+function showTypedLine() {
+  const sheet = $('#imp-content'), page = $('#imp-page');
+  const before = sheet.value.slice(0, sheet.selectionEnd).split('\n');
+  let { top, bottom, wide } = pageYOf(before.length - 1);
+  const air = 24, room = page.clientHeight - 2 * air;
+  if (bottom - top > room) { // ligne repliée, plus haute que le volet : la rangée du curseur
+    const at = top + (bottom - top) * before.at(-1).length / wide;
+    top = Math.max(top, Math.min(at - room / 2, bottom - room));
+    bottom = top + room;
+  }
+  if (top - air < page.scrollTop) page.scrollTop = top - air;
+  else if (bottom + air > page.scrollTop + page.clientHeight) page.scrollTop = bottom + air - page.clientHeight;
+  _sheetTop = sheet.scrollTop; // son événement de défilement peut arriver après nous
+}
+
+// Au défilement : le repère glisse du haut du volet (début de la grille) à son bas (fin),
+// pour que les deux bouts se rejoignent.
+function followSheet() {
+  if (_composing) return; // la frappe fait défiler la grille : showTypedLine s'en charge
+  const sheet = $('#imp-content'), page = $('#imp-page');
+  const range = sheet.scrollHeight - sheet.clientHeight;
+  const done = range > 0 ? Math.min(1, sheet.scrollTop / range) : 0;
+  const { lineHeight, paddingTop } = getComputedStyle(sheet);
+  const line = (sheet.scrollTop + done * sheet.clientHeight - parseFloat(paddingTop)) / parseFloat(lineHeight);
+  const margin = parseFloat(getComputedStyle(page).paddingTop);
+  page.scrollTop = pageYOf(Math.max(0, line)).at - margin - done * (page.clientHeight - 2 * margin);
 }
 
 // Import depuis un fichier PDF : ouvre l'explorateur, extrait le texte, et
@@ -2681,9 +2764,7 @@ async function handlePdfPick(e) {
   const file = e.target.files && e.target.files[0];
   e.target.value = ''; // permet de re-sélectionner le même fichier ensuite
   if (!file) return;
-  const status = $('#imp-pdf-status');
-  status.textContent = '⏳ Extraction en cours…';
-  status.className = 'import-pdf-status loading';
+  setDialogStatus('#imp-pdf-status', 'Lecture du PDF…');
   try {
     const { artist, title, text } = await extractChordSheetFromPDF(file);
     const fallbackTitleObj = titleFromFilename(file.name);
@@ -2692,11 +2773,12 @@ async function handlePdfPick(e) {
         $('#imp-artist').value = artist || fallbackTitleObj.artist;
     }
     $('#imp-content').value = text;
-    status.textContent = '✓ Texte extrait — relis et corrige si besoin avant d\'enregistrer';
-    status.className = 'import-pdf-status ok';
+    composePreview();
+    setDialogStatus('#imp-pdf-status', 'Texte repris du PDF. Relis la page avant d\'enregistrer.', 'ok');
   } catch (err) {
-    status.textContent = '⚠ ' + (err && err.message ? err.message : 'Échec de lecture du PDF');
-    status.className = 'import-pdf-status error';
+    setDialogStatus('#imp-pdf-status', err.message, 'error');
+    // Téléphone couché : la réponse tombait sous le bord de la fenêtre.
+    $('#imp-pdf-status').scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -2722,12 +2804,13 @@ async function saveImport(e) {
   }
   closeDialog($('#import-dialog'));
   e.target.reset();
+  setDialogStatus('#imp-pdf-status', '');
   state.songs = await db.getAllSongs();
   renderLibrary({ animate: false });
   scheduleAutoSync();
   // F9 — feedback explicite : sinon un import masqué par un filtre actif
   // (Favoris, tag) donne l'impression que le morceau a disparu.
-  showToast(`« ${title} » importé`, 'Ouvrir', () => { if (created && created.id) openReader(created.id); }, 10000, 'toast-ink');
+  showToast(`« ${title} » ajouté`, 'Ouvrir', () => { if (created && created.id) openReader(created.id); }, 10000, 'toast-ink');
 }
 
 // ============================================================
@@ -3614,8 +3697,17 @@ function markSyncOk() {
   try { localStorage.setItem('musedesk:lastSyncOk', _syncHealth.lastOk); } catch { /* quota/private mode */ }
   refreshSyncStatusIfOpen();
 }
+// Le navigateur nomme ses erreurs de fichier et de réseau en anglais.
+function syncErrorText(err) {
+  if (err?.name === 'NotFoundError') return 'le fichier a été déplacé ou supprimé.';
+  if (err?.name === 'NotAllowedError') return "l'accès au fichier a été refusé.";
+  if (err?.name === 'QuotaExceededError') return "il n'y a plus assez de place pour l'enregistrer.";
+  if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) return "le réseau n'a pas répondu.";
+  if (err instanceof DOMException || !err?.message) return 'le fichier est occupé ou illisible.';
+  return err.message;
+}
 function markSyncError(err) {
-  _syncHealth.lastError = (err && err.message) ? err.message : 'échec inconnu';
+  _syncHealth.lastError = syncErrorText(err);
   refreshSyncStatusIfOpen();
 }
 // Ne rafraîchit l'UI Réglages que si le dialogue est ouvert (évite le travail DOM inutile).
@@ -3657,20 +3749,22 @@ async function initSyncProviders() {
 }
 
 // Synchro immédiate (silencieuse) + rafraîchit la vue visible.
+// Relit la base et rafraîchit la vue affichée, sans perturber le Lecteur. Après un échec
+// aussi : ce que la copie a lu est déjà enregistré quand son écriture échoue.
+async function reloadAfterSync() {
+  state.songs    = await db.getAllSongs();
+  state.setlists = await db.getAllSetlists();
+  if (!viewSetlist.hidden) { renderSetlistSidebar(); renderSetlistDetail({ animate: false }); }
+  else if (!viewLibrary.hidden) renderLibrary({ animate: false });
+}
+
 async function autoSyncNow() {
   if (!isSyncEnabled()) return null;
   try {
     const provider = getProvider();
     if (provider?.isAuthenticated && !(await provider.isAuthenticated())) return null;
-    const res = await syncNow();
-    if (res && res.ok) {
-      markSyncOk();
-      state.songs    = await db.getAllSongs();
-      state.setlists = await db.getAllSetlists();
-      // Ne pas perturber le lecteur ; rafraîchir seulement la vue affichée.
-      if (!viewSetlist.hidden) { renderSetlistSidebar(); renderSetlistDetail({ animate: false }); }
-      else if (!viewLibrary.hidden) { renderLibrary({ animate: false }); }
-    }
+    const res = await syncNow().finally(reloadAfterSync);
+    if (res?.ok) markSyncOk(); // après la relecture : les Réglages comptent les morceaux reçus
     return res;
   } catch (e) {
     // P7 — plus de silence total : on mémorise l'échec pour l'exposer dans Réglages
@@ -3693,94 +3787,49 @@ function startPeriodicSync() {
   _periodicSync = setInterval(autoSyncNow, 3 * 60 * 1000);
 }
 
-// Met à jour les deux sections du dialogue Réglages selon le provider actif.
+// Met à jour le dialogue Réglages selon le stockage actif.
 async function updateSettingsUI() {
+  $('#settings-count').textContent = `${countOf(state.songs.length, 'morceau', 'morceaux')} et ${countOf(state.setlists.length, 'setlist')}`;
+  const setState = (id, text, on = false) => {
+    if ($(id).textContent !== text) $(id).textContent = text; // sinon le lecteur d'écran le relit
+    $(id).classList.toggle('on', on);
+  };
   const provider = getProvider();
-  const isFs    = provider instanceof LocalFolderProvider;
-  const isDrive = provider instanceof GoogleDriveProvider;
+  const isFs     = provider instanceof LocalFolderProvider;
+  // Le statut dit la dernière copie RÉUSSIE, pas seulement l'autorisation (P7).
+  const health = _syncHealth.lastError ? ['Dernière copie en échec', false]
+    : [_syncHealth.lastOk ? `À jour ${formatRelativeDate(_syncHealth.lastOk)}` : 'Active', true];
 
-  // ---- Section Fichier local ----
-  const fsStatus    = $('#settings-fs-status');
-  const fsLink      = $('#settings-fs-link');
-  const fsReconnect = $('#settings-fs-reconnect');
-  const fsUnlink    = $('#settings-fs-unlink');
-  const fsSection   = $('#settings-fs-section');
-  if (fsSection) {
-    if (!LocalFolderProvider.isSupported()) {
-      fsSection.hidden = true; // navigateur non compatible (mobile/Safari)
-    } else {
-      fsSection.hidden = false;
-      const linked = isFs && await provider.isAuthenticated();
-      const hasHandle = isFs && await LocalFolderProvider.hasSavedHandle();
-      if (linked) {
-        // P7 — statut basé sur le SUCCÈS réel de la synchro, pas juste la permission.
-        fsLink.hidden = true; fsReconnect.hidden = true; fsUnlink.hidden = false;
-        if (_syncHealth.lastError) {
-          fsStatus.textContent = `⚠ Fichier lié — échec de synchro (${_syncHealth.lastError})`;
-          fsStatus.className = 'drive-status status-off';
-        } else if (_syncHealth.lastOk) {
-          fsStatus.textContent = `✅ Fichier local lié — synchro ${formatRelativeDate(_syncHealth.lastOk)}`;
-          fsStatus.className = 'drive-status status-on';
-        } else {
-          fsStatus.textContent = '✅ Fichier local lié — synchro auto';
-          fsStatus.className = 'drive-status status-on';
-        }
-      } else if (hasHandle) {
-        fsStatus.textContent = 'Lié — autorisation à renouveler';
-        fsStatus.className = 'drive-status status-off';
-        fsLink.hidden = true; fsReconnect.hidden = false; fsUnlink.hidden = false;
-      } else {
-        fsStatus.textContent = 'Non lié';
-        fsStatus.className = 'drive-status status-off';
-        fsLink.hidden = false; fsReconnect.hidden = true; fsUnlink.hidden = true;
-      }
-    }
+  // ---- Copie automatique dans un fichier ----
+  const canLink = LocalFolderProvider.isSupported();
+  $('#settings-fs-section').hidden = !canLink;
+  if (canLink) {
+    const linked = isFs && await provider.isAuthenticated();
+    const asleep = !linked && isFs && await LocalFolderProvider.hasSavedHandle();
+    setState('#settings-fs-status', ...(linked ? health : asleep ? ['Autorisation à renouveler'] : ['Pas encore réglée']));
+    // Fichier déplacé ou supprimé : on peut en choisir un autre sans tout arrêter.
+    $('#settings-fs-link').hidden      = asleep || (linked && !_syncHealth.lastError);
+    $('#settings-fs-open').hidden      = $('#settings-fs-link').hidden;
+    $('#settings-fs-reconnect').hidden = !asleep;
+    $('#settings-fs-unlink').hidden    = !linked && !asleep;
   }
 
-  // ---- Section Google Drive ----
-  const btnConnect    = $('#settings-btn-connect');
-  const btnSync       = $('#settings-btn-sync');
-  const btnDisconnect = $('#settings-btn-disconnect');
-  const statusEl      = $('#settings-drive-status');
-  const helpEl        = $('#settings-drive-help');
-  if (!btnConnect) return;
-
-  if (!GOOGLE_CLIENT_ID) {
-    btnConnect.disabled = true;
-    btnSync.disabled    = true;
-    statusEl.textContent = 'Non configuré — colle ton Client ID dans config.js';
-    statusEl.className   = 'drive-status status-off';
-    btnDisconnect.hidden = true;
-    return;
+  // ---- Google Drive ----
+  $('#settings-drive-section').hidden = !GOOGLE_CLIENT_ID;
+  if (GOOGLE_CLIENT_ID) {
+    const authed = provider instanceof GoogleDriveProvider && await provider.isAuthenticated();
+    setState('#settings-drive-status', ...(authed ? health : ['Déconnecté']));
+    $('#settings-btn-connect').hidden    = authed;
+    $('#settings-btn-sync').hidden       = !authed;
+    $('#settings-btn-disconnect').hidden = !authed;
   }
 
-  const authed = isDrive && provider.isAuthenticated ? await provider.isAuthenticated() : false;
-  if (authed) {
-    statusEl.textContent  = '✅ Connecté à Google Drive — synchro auto';
-    statusEl.className    = 'drive-status status-on';
-    btnConnect.hidden     = true;
-    btnSync.disabled      = false;
-    btnDisconnect.hidden  = false;
-    if (helpEl) helpEl.hidden = true;
-  } else {
-    statusEl.textContent  = 'Déconnecté';
-    statusEl.className     = 'drive-status status-off';
-    btnConnect.hidden     = false;
-    btnConnect.disabled   = false;
-    btnSync.disabled      = true;
-    btnDisconnect.hidden  = true;
-  }
+  if (_syncHealth.lastError) showSettingsError(`La copie automatique a échoué : ${_syncHealth.lastError}`);
+  else if ($('#settings-sync-result').classList.contains('error')) setDialogStatus('#settings-sync-result', '');
 }
 
-// C10 : erreurs de synchro affichées dans la zone inline du dialogue Réglages
-// (#settings-sync-result) — remplace les alert() natifs qui cassaient l'esthétique.
-function showSettingsError(msg) {
-  const result = $('#settings-sync-result');
-  if (!result) return;
-  result.textContent = '❌ ' + msg;
-  result.classList.add('error');
-  result.hidden = false;
-}
+// C10 : les erreurs de copie automatique s'affichent dans le dialogue, pas dans un alert().
+function showSettingsError(msg) { setDialogStatus('#settings-sync-result', msg, 'error'); }
 
 // ============================================================
 // CÂBLAGE GLOBAL DES ÉVÉNEMENTS
@@ -3802,6 +3851,16 @@ function bindAllEvents() {
   $('#imp-cancel').addEventListener('click', () => closeDialog($('#import-dialog')));
   $('#imp-pdf-btn').addEventListener('click', () => $('#imp-pdf-input').click());
   $('#imp-pdf-input').addEventListener('change', handlePdfPick);
+  $('#imp-content').addEventListener('input', () => {
+    clearTimeout(_composing);
+    _composing = setTimeout(() => { _composing = 0; composePreview({ typing: true }); }, 60);
+  });
+  // Une ligne longue fait aussi défiler la grille de côté : la page n'a pas à bouger.
+  $('#imp-content').addEventListener('scroll', (e) => {
+    if (e.target.scrollTop === _sheetTop) return;
+    _sheetTop = e.target.scrollTop;
+    followSheet();
+  }, { passive: true });
 
   $('#lib-search').addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
@@ -4210,23 +4269,25 @@ function bindAllEvents() {
   $('#about-close').addEventListener('click', () => closeDialog($('#about-dialog')));
 
   // ---- Fichier local (File System Access) ----
-  $('#settings-fs-link')?.addEventListener('click', async () => {
+  const linkFile = async (existing) => {
     let provider = getProvider();
     if (!(provider instanceof LocalFolderProvider)) {
       provider = new LocalFolderProvider();
       initSync(provider);
     }
     try {
-      await provider.signIn();        // showSaveFilePicker (geste utilisateur)
+      await provider.signIn({ existing }); // sélecteur du navigateur (geste utilisateur)
       await autoSyncNow();
       startPeriodicSync();
       updateSettingsUI();
     } catch (err) {
       // AbortError = l'utilisateur a fermé le sélecteur, pas une vraie erreur.
       // C10 : statut inline plutôt qu'alert() natif (esthétique + non bloquant)
-      if (err && err.name !== 'AbortError') showSettingsError(`Impossible de lier le fichier : ${err.message}`);
+      if (err && err.name !== 'AbortError') showSettingsError(`Ce fichier n'a pas pu être choisi : ${syncErrorText(err)}`);
     }
-  });
+  };
+  $('#settings-fs-link').addEventListener('click', () => linkFile(false));
+  $('#settings-fs-open').addEventListener('click', () => linkFile(true));
 
   $('#settings-fs-reconnect')?.addEventListener('click', async () => {
     const provider = getProvider();
@@ -4240,6 +4301,7 @@ function bindAllEvents() {
     const provider = getProvider();
     if (provider instanceof LocalFolderProvider) await provider.signOut();
     if (_periodicSync) { clearInterval(_periodicSync); _periodicSync = null; }
+    _syncHealth.lastError = null; // l'échec d'une copie arrêtée ne concerne plus personne
     updateSettingsUI();
   });
 
@@ -4249,8 +4311,7 @@ function bindAllEvents() {
   // pour la synchro : une restauration ne doit pas ressusciter un morceau
   // effacé sur un autre appareil.
   $('#settings-btn-export').addEventListener('click', async () => {
-    const btn    = $('#settings-btn-export');
-    const status = $('#settings-backup-status');
+    const btn = $('#settings-btn-export');
     btn.disabled = true;
     try {
       const [songs, setlists] = await Promise.all([db.exportAll(), db.exportAllSetlists()]);
@@ -4268,13 +4329,11 @@ function bindAllEvents() {
       a.remove();
       // Laisser au navigateur le temps de démarrer le téléchargement.
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      const n = songs.filter((s) => !s.deleted).length;
-      status.textContent = `${n} morceau${n > 1 ? 'x' : ''} enregistré${n > 1 ? 's' : ''}.`;
-      status.classList.remove('error');
+      const alive = (list) => list.filter((r) => !r.deleted).length;
+      setDialogStatus('#settings-backup-status', `Copie enregistrée : ${countOf(alive(songs), 'morceau', 'morceaux')} et ${countOf(alive(setlists), 'setlist')}.`, 'ok');
     } catch (err) {
       console.error('Export impossible:', err);
-      status.textContent = "Export impossible — le stockage n'a pas répondu.";
-      status.classList.add('error');
+      setDialogStatus('#settings-backup-status', "La copie n'a pas pu être faite : le stockage n'a pas répondu.", 'error');
     } finally {
       btn.disabled = false;
     }
@@ -4283,8 +4342,7 @@ function bindAllEvents() {
   $('#settings-btn-import').addEventListener('click', () => $('#settings-import-input').click());
 
   $('#settings-import-input').addEventListener('change', async (e) => {
-    const file   = e.target.files?.[0];
-    const status = $('#settings-backup-status');
+    const file = e.target.files?.[0];
     if (!file) return;
     try {
       const data = JSON.parse(await file.text());
@@ -4299,14 +4357,16 @@ function bindAllEvents() {
       renderLibrary({ animate: false });
       scheduleAutoSync();
       const nSongs = songs.written, nSets = setlists.written, kept = songs.kept + setlists.kept;
-      status.textContent = `Restauré : ${nSongs} morceau${nSongs > 1 ? 'x' : ''}, ${nSets} setlist${nSets > 1 ? 's' : ''}.`
+      setDialogStatus('#settings-backup-status', `Restauré : ${countOf(nSongs, 'morceau', 'morceaux')} et ${countOf(nSets, 'setlist')}.`
         + (kept > 1 ? ` ${kept} éléments déjà à jour, gardés tels quels.` : kept ? ' 1 élément déjà à jour, gardé tel quel.' : '')
-        + (skipped > 1 ? ` ${skipped} éléments illisibles, ignorés.` : skipped ? ' 1 élément illisible, ignoré.' : '');
-      status.classList.remove('error');
+        + (skipped > 1 ? ` ${skipped} éléments illisibles, ignorés.` : skipped ? ' 1 élément illisible, ignoré.' : ''), 'ok');
+      updateSettingsUI();
     } catch (err) {
       console.error('Restauration impossible:', err);
-      status.textContent = "Fichier illisible — attendu : un export MuseDesk (.json).";
-      status.classList.add('error');
+      // Tout passe ou rien : un échec laisse le répertoire tel qu'il était.
+      setDialogStatus('#settings-backup-status', err instanceof DOMException
+        ? "Rien n'a été restauré : le stockage n'a pas répondu."
+        : "Rien n'a été restauré : ce fichier n'est pas une copie de MuseDesk.", 'error');
     } finally {
       e.target.value = ''; // permet de re-sélectionner le même fichier
     }
@@ -4329,45 +4389,38 @@ function bindAllEvents() {
       updateSettingsUI();
     } catch (err) {
       // C10 : statut inline plutôt qu'alert() natif
-      showSettingsError(`Erreur de connexion : ${err.message}`);
+      showSettingsError(`Connexion impossible : ${syncErrorText(err)}`);
+    } finally {
       btn.disabled  = false;
-      btn.textContent = 'Connecter Drive';
+      btn.textContent = 'Se connecter';
     }
   });
 
   $('#settings-btn-sync').addEventListener('click', async () => {
-    const btn    = $('#settings-btn-sync');
-    const result = $('#settings-sync-result');
-    btn.disabled     = true;
-    btn.textContent  = '↻ …';
-    result.hidden    = true;
+    const btn = $('#settings-btn-sync');
+    btn.disabled    = true;
+    btn.textContent = '…';
+    setDialogStatus('#settings-sync-result', '');
 
     try {
-      const res = await syncNow();
-      state.songs    = await db.getAllSongs();
-      state.setlists = await db.getAllSetlists();
-      renderLibrary({ animate: false });
-      result.textContent = `✅ Synchro OK — ${res.pulled} récupérés, ${res.pushed} envoyés`;
-      result.classList.remove('error');
-      result.hidden = false;
+      const res = await syncNow().finally(reloadAfterSync);
+      if (res.skipped) throw new Error('la connexion à Google a expiré. Reconnecte-toi.');
+      markSyncOk();
+      setDialogStatus('#settings-sync-result', `Synchronisé : ${countOf(res.pulled, 'élément reçu', 'éléments reçus')}, ${countOf(res.pushed, 'envoyé')}.`, 'ok');
     } catch (err) {
-      result.textContent = `❌ Erreur : ${err.message}`;
-      result.classList.add('error');  // C10 : classe d'erreur (teinte danger)
-      result.hidden = false;
+      markSyncError(err); // les Réglages le disent, et proposent de se reconnecter
     }
     btn.disabled    = false;
-    btn.textContent = '↻ Synchroniser';
+    btn.textContent = 'Synchroniser';
   });
 
   $('#settings-btn-disconnect').addEventListener('click', async () => {
     const provider = getProvider();
     if (provider) await provider.signOut();
     if (_periodicSync) { clearInterval(_periodicSync); _periodicSync = null; }
+    _syncHealth.lastError = null;
+    setDialogStatus('#settings-sync-result', '');
     updateSettingsUI();
-    const result = $('#settings-sync-result');
-    result.textContent = 'Déconnecté.';
-    result.classList.remove('error');
-    result.hidden = false;
   });
 
   // ---- Setlist ----

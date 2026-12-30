@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <title>MuseDesk</title>
-  <link rel="stylesheet" href="./styles.css?v=45" />
+  <link rel="stylesheet" href="./styles.css?v=46" />
   <!-- Audit A11y — le voile d'ouverture (#boot-veil, z-index 95, background
        OPAQUE) n'est retiré du DOM que par playBootSequence(). Sans scripts il
        reste en place et recouvre INTÉGRALEMENT le <noscript> du body, qui est
@@ -153,6 +153,11 @@
       <symbol id="ico-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.7 12.7L17.5 17.5"/></symbol>
       <symbol id="ico-fiches" viewBox="0 0 20 20"><rect x="3" y="3.5" width="14" height="5.4" rx="1.2"/><rect x="3" y="11.1" width="14" height="5.4" rx="1.2"/><path d="M7 3.5v5.4M7 11.1v5.4"/></symbol>
       <symbol id="ico-index" viewBox="0 0 20 20"><path d="M3 4.5h5.5M3 8.2h5.5M3 11.9h5.5M3 15.6h5.5M11.5 4.5H17M11.5 8.2H17M11.5 11.9H17M11.5 15.6H17"/></symbol>
+      <symbol id="ico-file" viewBox="0 0 20 20"><path d="M5.5 3h6l3.5 3.5V17h-9.5z"/><path d="M11.5 3v3.5H15"/></symbol>
+      <symbol id="ico-save" viewBox="0 0 20 20"><path d="M10 13V3.5M6.2 7.3L10 3.5l3.8 3.8M3.5 12.5v4h13v-4"/></symbol>
+      <symbol id="ico-restore" viewBox="0 0 20 20"><path d="M10 3.5V13M6.2 9.2L10 13l3.8-3.8M3.5 12.5v4h13v-4"/></symbol>
+      <symbol id="ico-link" viewBox="0 0 20 20"><path d="M8.3 11.7l3.4-3.4M9 5.8l1.7-1.7a3.6 3.6 0 0 1 5.2 5.2L14.2 11M11 14.2l-1.7 1.7a3.6 3.6 0 0 1-5.2-5.2L5.8 9"/></symbol>
+      <symbol id="ico-cloud" viewBox="0 0 20 20"><path d="M6 15.5a3.6 3.6 0 0 1-.4-7.2 4.8 4.8 0 0 1 9.2.4 3.4 3.4 0 0 1-.4 6.8z"/></symbol>
       <symbol id="ico-lyre" viewBox="0 0 24 24"><path d="M5.5 3.5c-1.4 4 2.8 6 1 11.5C5.8 18 8.6 20.5 12 20.5s6.2-2.5 5.5-5.5c-1.8-5.5 2.4-7.5 1-11.5"/><path d="M6.4 6.2h11.2M10 6.2v14M12 6.2v14.3M14 6.2v14"/></symbol>
       <symbol id="ico-grip" viewBox="0 0 20 20"><g fill="currentColor" stroke="none"><circle cx="7" cy="5" r="1.4"/><circle cx="13" cy="5" r="1.4"/><circle cx="7" cy="10" r="1.4"/><circle cx="13" cy="10" r="1.4"/><circle cx="7" cy="15" r="1.4"/><circle cx="13" cy="15" r="1.4"/></g></symbol>
     </defs>
@@ -467,31 +472,33 @@
 
 
   <!-- =================== DIALOGUE IMPORT =================== -->
-  <dialog id="import-dialog" class="dialog" aria-labelledby="import-dialog-title">
+  <dialog id="import-dialog" class="dialog compose" aria-labelledby="import-dialog-title">
     <form id="import-form" method="dialog">
-      <h2 id="import-dialog-title">Importer une grille</h2>
-      <div class="import-pdf-row">
-        <button type="button" id="imp-pdf-btn" class="btn">📄 Charger un PDF…</button>
-        <span id="imp-pdf-status" class="import-pdf-status" role="status"></span>
-        <input id="imp-pdf-input" type="file" accept="application/pdf,.pdf" hidden />
+      <h2 id="import-dialog-title">Ajouter un morceau</h2>
+      <p class="lede">Colle une grille : la page se compose pendant que tu écris.</p>
+      <div class="panes">
+        <div class="pane">
+          <div class="pane-head">
+            <label for="imp-content">Grille collée</label>
+            <button type="button" id="imp-pdf-btn" class="btn"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-file"/></svg>Prendre dans un PDF</button>
+            <input id="imp-pdf-input" type="file" accept="application/pdf,.pdf" hidden />
+          </div>
+          <!-- wrap="off" : une ligne d'accords repliée ne tombe plus sur ses paroles. -->
+          <textarea id="imp-content" required wrap="off" spellcheck="false"
+                    placeholder="Les accords au-dessus des paroles,&#10;ou entre crochets : [Am]ainsi."></textarea>
+        </div>
+        <div class="pane">
+          <div class="pane-head"><h3>Au pupitre</h3><span id="imp-count" role="status"></span></div>
+          <div id="imp-page" class="page" role="region" aria-label="Aperçu de la page" tabindex="0"></div>
+        </div>
       </div>
-      <label>
-        Titre
-        <input id="imp-title" type="text" required placeholder="Titre du morceau" />
-      </label>
-      <label>
-        Artiste
-        <input id="imp-artist" type="text" placeholder="Nom de l'artiste" />
-      </label>
-      <label>
-        Tags <small class="hint">(séparés par des virgules)</small>
-        <input id="imp-tags" type="text" placeholder="Rock, Acoustique, …" />
-      </label>
-      <label>
-        Grille <small class="hint">(formats Ultimate Guitar ou ChordPro [Em])</small>
-        <textarea id="imp-content" rows="12" required
-                  placeholder="Colle ici la grille d'accords…"></textarea>
-      </label>
+      <p id="imp-pdf-status" class="dialog-status" role="status"></p>
+      <div class="imp-fields">
+        <span id="imp-key" class="spine" aria-hidden="true"></span>
+        <label>Titre <input id="imp-title" type="text" required placeholder="Titre du morceau" /></label>
+        <label>Artiste <input id="imp-artist" type="text" placeholder="Nom de l'artiste" /></label>
+        <label>Tags <input id="imp-tags" type="text" placeholder="Rock, Acoustique" /></label>
+      </div>
       <div class="dialog-actions">
         <button type="button" id="imp-cancel" class="btn">Annuler</button>
         <button type="submit" class="btn btn-primary">Enregistrer</button>
@@ -519,7 +526,7 @@
       </label>
       <label>
         Grille
-        <textarea id="edit-content" rows="12" required
+        <textarea id="edit-content" rows="12" required wrap="off" spellcheck="false"
                   placeholder="Colle ici la grille d'accords…"></textarea>
       </label>
       <!-- Option « accompagnement batterie » : réglages mémorisés PAR MORCEAU.
@@ -599,75 +606,61 @@
 
   <!-- =================== DIALOGUE RÉGLAGES =================== -->
   <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-dialog-title">
-    <!-- Rouage décoratif masqué comme dans #pupitre-dialog : le nom reste « Réglages ». -->
-    <h2 id="settings-dialog-title"><span aria-hidden="true">⚙</span> Réglages</h2>
+    <h2 id="settings-dialog-title">Réglages</h2>
+    <p class="lede">Ton répertoire vit sur cet appareil. Garde-en une copie.</p>
 
-    <!-- Synchro par fichier local (File System Access — PC Chrome/Edge) -->
-    <div class="settings-section" id="settings-fs-section" hidden>
-      <div class="settings-label">Fichier local (recommandé sur PC)</div>
-      <p class="settings-help">
-        Lie un fichier dans un dossier déjà synchronisé sur ton cloud
-        (<strong>Google Drive</strong>, Dropbox, OneDrive…). MuseDesk y enregistre
-        ta bibliothèque <strong>automatiquement</strong> ; ton client cloud pousse vers
-        le cloud. Aucun compte à configurer, aucune connexion à renouveler.
-      </p>
-      <div class="settings-row">
-        <span id="settings-fs-status" class="drive-status status-off">Non lié</span>
-        <div style="display:flex;gap:8px;">
-          <button id="settings-fs-link" class="btn btn-primary">Lier un fichier…</button>
-          <button id="settings-fs-reconnect" class="btn" hidden>Reconnecter</button>
-          <button id="settings-fs-unlink" class="btn" hidden>Délier</button>
-        </div>
+    <!-- Harden (critique P1) — le filet de sécurité : sans lui, un répertoire de plusieurs
+         heures de saisie ne vivait que dans un stockage que le navigateur peut vider. Il ne
+         dépend d'aucun compte, d'aucun réseau, d'aucune API récente. -->
+    <section class="setting" aria-labelledby="set-copy">
+      <span class="setting-ico" aria-hidden="true"><svg class="picto" focusable="false"><use href="#ico-save"/></svg></span>
+      <h3 id="set-copy">Copie du répertoire</h3>
+      <p><span id="settings-count"></span>, dans un seul fichier. Restaurer une copie n'efface rien : la version
+        la plus récente de chaque morceau est gardée, et un morceau supprimé depuis la copie revient.</p>
+      <div class="setting-actions">
+        <button type="button" id="settings-btn-export" class="btn btn-primary"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-save"/></svg>Enregistrer une copie</button>
+        <button type="button" id="settings-btn-import" class="btn"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-restore"/></svg>Restaurer</button>
+        <input type="file" id="settings-import-input" accept="application/json,.json" hidden />
       </div>
-    </div>
+      <p id="settings-backup-status" class="dialog-status" role="status"></p>
+    </section>
 
-    <div class="settings-section">
-      <div class="settings-label">Synchro Google Drive</div>
-      <p class="settings-help" id="settings-drive-help">
-        La synchro Google Drive nécessite un Client ID OAuth configuré dans <code>config.js</code>.
-        Voir la section "Synchro Google Drive" du README.
-      </p>
-      <div class="settings-row">
-        <span id="settings-drive-status" class="drive-status">Non configuré</span>
-        <div style="display:flex;gap:8px;">
-          <button id="settings-btn-connect" class="btn btn-primary" disabled>Connecter Drive</button>
-          <button id="settings-btn-sync"    class="btn" disabled>↻ Synchroniser</button>
-          <button id="settings-btn-disconnect" class="btn" hidden>Déconnecter</button>
-        </div>
+    <!-- Fichier lié (File System Access) : masqué là où le navigateur ne sait pas faire. -->
+    <section class="setting" id="settings-fs-section" aria-labelledby="set-auto" hidden>
+      <span class="setting-ico" aria-hidden="true"><svg class="picto" focusable="false"><use href="#ico-link"/></svg></span>
+      <h3 id="set-auto">Copie automatique</h3>
+      <span id="settings-fs-status" class="setting-state" role="status"></span>
+      <p>Un fichier dans ton dossier Google Drive, Dropbox ou OneDrive, et MuseDesk y enregistre tout,
+        tout seul. Sur un autre ordinateur, reprends le même fichier.</p>
+      <div class="setting-actions">
+        <button type="button" id="settings-fs-link" class="btn">Créer un fichier</button>
+        <button type="button" id="settings-fs-open" class="btn">Reprendre un fichier</button>
+        <button type="button" id="settings-fs-reconnect" class="btn btn-primary" hidden>Autoriser à nouveau</button>
+        <button type="button" id="settings-fs-unlink" class="btn" hidden>Arrêter</button>
       </div>
-      <p id="settings-sync-result" class="settings-sync-result" role="status" hidden></p>
-      <small class="hint">En cas de modification sur deux appareils, la version la plus récente de chaque morceau gagne.</small>
-    </div>
-    <!-- Harden (critique P1) — la donnée n'avait AUCUNE porte de sortie :
-         exportAll() n'était câblé qu'à la synchro, le Client ID Drive est vide
-         par défaut, et le dossier local exige File System Access (Chrome/Edge
-         desktop). Sur une tablette, un répertoire de plusieurs heures de saisie
-         vivait donc dans un IndexedDB que le navigateur peut évincer, sans
-         aucun moyen de le sortir. Cette section est le filet de sécurité :
-         elle ne dépend d'aucun compte, d'aucun réseau, d'aucune API récente. -->
-    <div class="settings-section">
-      <div class="settings-label">Sauvegarde locale</div>
-      <p class="settings-help">
-        Enregistre tout ton répertoire (morceaux et setlists) dans un fichier, sur
-        cet appareil. Aucun compte, aucune connexion nécessaire.
-      </p>
-      <div class="settings-row">
-        <span id="settings-backup-status" class="drive-status" role="status"></span>
-        <div style="display:flex;gap:8px;">
-          <button type="button" id="settings-btn-export" class="btn btn-primary">↓ Exporter</button>
-          <button type="button" id="settings-btn-import" class="btn">↑ Restaurer…</button>
-        </div>
+    </section>
+
+    <!-- Masqué tant qu'aucun Client ID n'est posé dans config.js (voir README). -->
+    <section class="setting" id="settings-drive-section" aria-labelledby="set-drive" hidden>
+      <span class="setting-ico" aria-hidden="true"><svg class="picto" focusable="false"><use href="#ico-cloud"/></svg></span>
+      <h3 id="set-drive">Google Drive</h3>
+      <span id="settings-drive-status" class="setting-state" role="status"></span>
+      <p>MuseDesk range ton répertoire dans ton Drive, où il ne voit que ses propres fichiers. D'un
+        appareil à l'autre, la version la plus récente de chaque morceau gagne.</p>
+      <div class="setting-actions">
+        <button type="button" id="settings-btn-connect" class="btn">Se connecter</button>
+        <button type="button" id="settings-btn-sync" class="btn">Synchroniser</button>
+        <button type="button" id="settings-btn-disconnect" class="btn" hidden>Se déconnecter</button>
       </div>
-      <input type="file" id="settings-import-input" accept="application/json,.json" hidden />
-      <small class="hint">La restauration ajoute le contenu du fichier à ta bibliothèque sans rien supprimer : en cas de doublon, la version la plus récente gagne. Un morceau que tu as supprimé depuis la copie revient.</small>
-    </div>
-    <div class="settings-section">
-      <div class="settings-label">À propos</div>
-      <div class="settings-row">
-        <span class="settings-help">Sources et crédits (batterie, MIDI, tempo).</span>
-        <button type="button" id="settings-btn-about" class="btn">ⓘ À propos</button>
-      </div>
-    </div>
+    </section>
+    <!-- Partagé par les deux copies automatiques : hors de leurs blocs, qui peuvent être masqués. -->
+    <p id="settings-sync-result" class="dialog-status" role="status"></p>
+
+    <section class="setting" aria-labelledby="set-about">
+      <span class="setting-ico" aria-hidden="true"><svg class="picto" focusable="false"><use href="#ico-note"/></svg></span>
+      <h3 id="set-about">À propos</h3>
+      <button type="button" id="settings-btn-about" class="btn">Sources et crédits</button>
+    </section>
     <div class="dialog-actions">
       <button type="button" id="settings-close" class="btn btn-primary">Fermer</button>
     </div>
@@ -675,26 +668,24 @@
 
   <!-- =================== DIALOGUE À PROPOS (crédits) =================== -->
   <dialog id="about-dialog" class="dialog" aria-labelledby="about-dialog-title">
-    <h2 id="about-dialog-title"><span aria-hidden="true">ⓘ</span> À propos de MuseDesk</h2>
-    <div class="settings-section about-credits">
-      <div class="settings-label">Accompagnement batterie : sources</div>
-      <ul>
-        <li><strong>Fichiers MIDI</strong> : recherche via l'espace Hugging Face
-          <a href="https://huggingface.co/spaces/asigalov61/MIDI-Search" target="_blank" rel="noopener noreferrer">MIDI-Search</a>
-          (asigalov61), fichiers issus du <em>Los Angeles MIDI Dataset</em>, lui-même dérivé du
-          <a href="https://colinraffel.com/projects/lmd/" target="_blank" rel="noopener noreferrer">Lakh MIDI Dataset</a>
-          (Colin Raffel). Données sous licence non commerciale (CC BY-NC-SA signalée) : usage personnel.</li>
-        <li><strong>Tempo (BPM)</strong> : données fournies par
-          <a href="https://reccobeats.com" target="_blank" rel="noopener noreferrer">ReccoBeats</a>, ou par
-          <a href="https://getsongbpm.com" target="_blank" rel="noopener noreferrer">GetSongBPM</a> (CC BY 4.0) si une clé est configurée.</li>
-        <li><strong>Sons de batterie</strong> :
-          <a href="https://github.com/sfzinstruments/virtuosity_drums" target="_blank" rel="noopener noreferrer">Virtuosity Drums</a>
-          (sfzinstruments), domaine public (CC0 1.0).</li>
-        <li><strong>Rythmes générés</strong> : inspirés de
-          <a href="https://github.com/Omodaka9375/machinedrum" target="_blank" rel="noopener noreferrer">Machinedrum</a>
-          (Omodaka9375, licence MIT). Aucun code repris.</li>
-      </ul>
-    </div>
+    <h2 id="about-dialog-title">À propos de MuseDesk</h2>
+    <p class="lede">L'accompagnement à la batterie doit beaucoup à ces projets.</p>
+    <ul class="credits">
+      <li><strong>Fichiers MIDI</strong> : recherche via l'espace Hugging Face
+        <a href="https://huggingface.co/spaces/asigalov61/MIDI-Search" target="_blank" rel="noopener noreferrer">MIDI-Search</a>
+        (asigalov61), fichiers issus du <em>Los Angeles MIDI Dataset</em>, lui-même dérivé du
+        <a href="https://colinraffel.com/projects/lmd/" target="_blank" rel="noopener noreferrer">Lakh MIDI Dataset</a>
+        (Colin Raffel). Données sous licence non commerciale (CC BY-NC-SA signalée) : usage personnel.</li>
+      <li><strong>Tempo (BPM)</strong> : données fournies par
+        <a href="https://reccobeats.com" target="_blank" rel="noopener noreferrer">ReccoBeats</a>, ou par
+        <a href="https://getsongbpm.com" target="_blank" rel="noopener noreferrer">GetSongBPM</a> (CC BY 4.0) si une clé est configurée.</li>
+      <li><strong>Sons de batterie</strong> :
+        <a href="https://github.com/sfzinstruments/virtuosity_drums" target="_blank" rel="noopener noreferrer">Virtuosity Drums</a>
+        (sfzinstruments), domaine public (CC0 1.0).</li>
+      <li><strong>Rythmes générés</strong> : inspirés de
+        <a href="https://github.com/Omodaka9375/machinedrum" target="_blank" rel="noopener noreferrer">Machinedrum</a>
+        (Omodaka9375, licence MIT). Aucun code repris.</li>
+    </ul>
     <div class="dialog-actions">
       <button type="button" id="about-close" class="btn btn-primary">Fermer</button>
     </div>
@@ -759,6 +750,6 @@
   <!-- Lib QR (kazuhikoarase/qrcode-generator, MIT) — script CLASSIQUE volontairement
        (pas module) : expose le global `qrcode` attendu par renderPupitreQR. Charger AVANT app.js. -->
   <script src="./vendor/qrcode.min.js"></script>
-  <script type="module" src="./app.js?v=45"></script>
+  <script type="module" src="./app.js?v=46"></script>
 </body>
 </html>

@@ -13,8 +13,8 @@
 // ⚠️ Support : Chromium desktop (Chrome, Edge). Pas Firefox/Safari, pas iOS.
 // -----------------------------------------------------------------------------
 
-import { SyncProvider } from './sync.js?v=45';
-import { getMeta, setMeta, delMeta } from './db.js?v=45';
+import { SyncProvider, readable } from './sync.js?v=46';
+import { getMeta, setMeta, delMeta } from './db.js?v=46';
 
 const HANDLE_KEY = 'fsFileHandle';
 const FILE_NAME  = 'musedesk-library.json';
@@ -36,14 +36,22 @@ export class LocalFolderProvider extends SyncProvider {
   }
 
   // --- Lien initial (geste utilisateur requis : ouvre le sélecteur) ---
-  async signIn() {
-    const handle = await window.showSaveFilePicker({
-      suggestedName: FILE_NAME,
-      types: [{
-        description: 'Bibliothèque MuseDesk',
-        accept: { 'application/json': ['.json'] },
-      }],
-    });
+  // Deux sélecteurs : celui qui CRÉE vide un fichier existant dès qu'on le désigne. Pour
+  // reprendre une copie (autre ordinateur, fichier déplacé), il faut donc celui qui OUVRE.
+  async signIn({ existing = false } = {}) {
+    const types = [{
+      description: 'Bibliothèque MuseDesk',
+      accept: { 'application/json': ['.json'] },
+    }];
+    let handle;
+    if (existing) {
+      [handle] = await window.showOpenFilePicker({ types });
+      if ((await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
+        throw new DOMException('écriture refusée', 'NotAllowedError');
+      }
+    } else {
+      handle = await window.showSaveFilePicker({ suggestedName: FILE_NAME, types });
+    }
     this._handle = handle;
     await setMeta(HANDLE_KEY, handle);
     return true;
@@ -86,17 +94,16 @@ export class LocalFolderProvider extends SyncProvider {
     const file = await this._handle.getFile();
     const text = await file.text();
     if (!text.trim()) return { songs: [], setlists: [] }; // fichier vide = cas légitime (nouveau lien)
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch (_) {
-      // JSON corrompu : ne PAS écraser en repartant de zéro — signaler l'erreur.
-      throw new Error('Fichier de synchro illisible (JSON invalide)');
+    let data = null;
+    try { data = JSON.parse(text); } catch (_) { /* dit juste dessous */ }
+    // Fichier abîmé ou étranger : ne PAS l'écraser en repartant de zéro. MuseDesk écrit
+    // toujours sa date et les deux listes ; un autre logiciel peut avoir une clé « songs ».
+    const lists = [data?.songs, data?.setlists];
+    if (typeof data?.exportedAt !== 'string' || !lists.every(Array.isArray)
+      || (lists.flat().length && !readable(data.songs, 'song').length && !readable(data.setlists, 'setlist').length)) {
+      throw new Error("ce fichier n'est pas une copie de MuseDesk, ou il est abîmé. Choisis-en un autre.");
     }
-    return {
-      songs:    Array.isArray(data.songs)    ? data.songs    : [],
-      setlists: Array.isArray(data.setlists) ? data.setlists : [],
-    };
+    return { songs: data.songs, setlists: data.setlists };
   }
 
   // --- Écriture du fichier ---

@@ -384,3 +384,34 @@ teintes ont quitté app.js pour styles.css (`[data-fifth]`).
 **Verdict attendu, à confirmer sur la vraie tablette**
 - On retrouve un morceau plus vite à l'Index qu'aux Fiches quand on connaît son titre.
 - Les cases intérieures du cadran se touchent du premier coup. Sinon, il grandit.
+
+---
+
+### Plan des écrans restants, étape 4 : Ajouter un morceau, et les Réglages (2026-12-30) : ⏳ EN ATTENTE DU VERDICT
+
+**Intention** : voir la page avant de la ranger, et des réglages qui parlent à un musicien.
+`?v=46` / `CACHE musedesk-v52`.
+
+**Fait**
+- **Ajouter un morceau** : la grille à gauche, et à droite la page que le Lecteur montrera, recomposée
+  pendant la frappe. Le compte des accords, des parties et la tonalité disent ce que l'app a compris.
+  L'aperçu suit, ligne à ligne, celle que l'on écrit ou que l'on fait défiler (`sourceLines`). Sous
+  900 px, l'un passe sous l'autre.
+- **La grille ne se replie plus** (`wrap="off"`, dans Éditer aussi) : une ligne d'accords repliée
+  tombait sur les mauvaises paroles.
+- **PDF** : les erreurs de PDF.js sont dites en français, avec l'issue (`pdfErrorText`).
+- **Réglages** : trois blocs, la copie du répertoire d'abord. Google Drive n'apparaît qu'avec un Client
+  ID. Un échec prend la couleur du danger : il avait celle d'une réussite.
+- **Restaurer sur un appareil neuf** : les exemples du premier lancement, s'ils sont intacts et seuls,
+  s'effacent devant la copie, comme devant un fichier repris. Ils venaient en double (`hasOnlyDemos`).
+- **Copie automatique** : elle se compare au fichier qu'elle vient de lire, plus à son dernier envoi. Un
+  fichier choisi après une panne restait vide sous un « À jour » (`sameCopy`). « Reprendre un
+  fichier » s'ajoute à « Créer un fichier » : le sélecteur de création du navigateur vide un fichier
+  existant dès qu'on le désigne, un second ordinateur effaçait donc la copie du premier.
+  Le contenu repris passe par le même filtre qu'une restauration (`readable`).
+
+**Retiré** : les consignes de développeur (« colle ton Client ID dans config.js »), les émojis des
+statuts, les boîtes imbriquées des Réglages.
+
+**Verdict attendu, à confirmer sur la vraie tablette**
+- Avec le clavier tactile ouvert, la grille et l'aperçu restent utilisables l'un à côté de l'autre.

@@ -1,6 +1,6 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { titleFromFilename } from './pdfimport.js';
+import { titleFromFilename, pdfErrorText } from './pdfimport.js';
 
 describe('pdfimport.js tests', () => {
   describe('titleFromFilename()', () => {
@@ -74,4 +74,11 @@ describe('pdfimport.js tests', () => {
        });
     });
   });
+});
+
+test('les erreurs de PDF.js sont dites en francais', () => {
+  assert.match(pdfErrorText({ name: 'PasswordException', message: 'No password given' }), /mot de passe/);
+  assert.match(pdfErrorText({ name: 'InvalidPDFException', message: 'Invalid PDF structure.' }), /abîmé/);
+  assert.match(pdfErrorText(new Error('Setting up fake worker failed')), /n'a pas pu être lu/);
+  assert.match(pdfErrorText(undefined), /n'a pas pu être lu/);
 });
