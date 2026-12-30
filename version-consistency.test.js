@@ -15,7 +15,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FILES = [
   'index.html', 'app.js', 'sync.js', 'fsprovider.js',
   'live.js', 'db.js', 'parser.js', 'pdfimport.js', 'sw.js', 'drums.js', 'drumplayer.js',
-  'programme.js',
+  'programme.js', 'bibliotheque.js',
 ];
 
 test('tous les ?v= sont cohérents entre les fichiers', () => {

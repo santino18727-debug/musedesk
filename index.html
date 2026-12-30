@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <title>MuseDesk</title>
-  <link rel="stylesheet" href="./styles.css?v=44" />
+  <link rel="stylesheet" href="./styles.css?v=45" />
   <!-- Audit A11y — le voile d'ouverture (#boot-veil, z-index 95, background
        OPAQUE) n'est retiré du DOM que par playBootSequence(). Sans scripts il
        reste en place et recouvre INTÉGRALEMENT le <noscript> du body, qui est
@@ -145,6 +145,15 @@
       <symbol id="ico-down" viewBox="0 0 20 20"><path d="M10 4v11M5.5 10.5L10 15l4.5-4.5"/></symbol>
       <symbol id="ico-x" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></symbol>
       <symbol id="ico-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+      <symbol id="ico-note" viewBox="0 0 20 20"><path d="M8 15V4l8-1.5v10.5"/><ellipse cx="6" cy="15" rx="2.2" ry="1.7"/><ellipse cx="14" cy="13" rx="2.2" ry="1.7"/></symbol>
+      <symbol id="ico-star" viewBox="0 0 20 20"><path d="M10 2.8l2.2 4.7 5 .6-3.7 3.5 1 5-4.5-2.5-4.5 2.5 1-5L2.8 8.1l5-.6z"/></symbol>
+      <symbol id="ico-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4.3l3 1.8"/></symbol>
+      <symbol id="ico-list" viewBox="0 0 20 20"><path d="M7 5h10M7 10h10M7 15h10"/><g fill="currentColor" stroke="none"><circle cx="3.5" cy="5" r="1"/><circle cx="3.5" cy="10" r="1"/><circle cx="3.5" cy="15" r="1"/></g></symbol>
+      <symbol id="ico-gear" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M15.3 4.7l-1.6 1.6M6.3 13.7l-1.6 1.6"/></symbol>
+      <symbol id="ico-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.7 12.7L17.5 17.5"/></symbol>
+      <symbol id="ico-fiches" viewBox="0 0 20 20"><rect x="3" y="3.5" width="14" height="5.4" rx="1.2"/><rect x="3" y="11.1" width="14" height="5.4" rx="1.2"/><path d="M7 3.5v5.4M7 11.1v5.4"/></symbol>
+      <symbol id="ico-index" viewBox="0 0 20 20"><path d="M3 4.5h5.5M3 8.2h5.5M3 11.9h5.5M3 15.6h5.5M11.5 4.5H17M11.5 8.2H17M11.5 11.9H17M11.5 15.6H17"/></symbol>
+      <symbol id="ico-lyre" viewBox="0 0 24 24"><path d="M5.5 3.5c-1.4 4 2.8 6 1 11.5C5.8 18 8.6 20.5 12 20.5s6.2-2.5 5.5-5.5c-1.8-5.5 2.4-7.5 1-11.5"/><path d="M6.4 6.2h11.2M10 6.2v14M12 6.2v14.3M14 6.2v14"/></symbol>
       <symbol id="ico-grip" viewBox="0 0 20 20"><g fill="currentColor" stroke="none"><circle cx="7" cy="5" r="1.4"/><circle cx="13" cy="5" r="1.4"/><circle cx="7" cy="10" r="1.4"/><circle cx="13" cy="10" r="1.4"/><circle cx="7" cy="15" r="1.4"/><circle cx="13" cy="15" r="1.4"/></g></symbol>
     </defs>
   </svg>
@@ -185,26 +194,24 @@
     <!-- Sidebar -->
     <aside class="sidebar" id="lib-sidebar">
       <div class="brand">
-        <span class="mark"></span>
+        <span class="mark"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-lyre"/></svg></span>
         MuseDesk
       </div>
 
-      <button id="btn-import" class="btn btn-primary import-btn">⤵ Importer une chanson</button>
+      <button id="btn-import" class="btn btn-primary import-btn"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-plus"/></svg>Ajouter un morceau</button>
 
-      <!-- Landmark navigation — display:flex répliqué inline pour conserver le
-           gap 5px de .sidebar (styles.css intouchable dans ce lot) -->
-      <nav aria-label="Bibliothèque" style="display:flex;flex-direction:column;gap:5px">
+      <nav aria-label="Bibliothèque">
       <div class="nav-label">Bibliothèque</div>
       <div class="nav-item active" data-filter="all">
-        <span class="ico">♫</span> Tous les morceaux
+        <span class="ico"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-note"/></svg></span> Tous les morceaux
         <span class="badge" id="badge-all">0</span>
       </div>
       <div class="nav-item" data-filter="favorites">
-        <span class="ico">★</span> Favoris
+        <span class="ico"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-star"/></svg></span> Favoris
         <span class="badge" id="badge-fav">0</span>
       </div>
       <div class="nav-item" data-filter="recent">
-        <span class="ico">◷</span> Récents
+        <span class="ico"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-clock"/></svg></span> Récents
         <span class="badge" id="badge-rec">9</span>
       </div>
       <!-- Harden (critique P0) — PAS de data-filter ici : « setlists » est une
@@ -215,19 +222,21 @@
            par la recherche, un favori, ou l'autosync toutes les 3 min. Son
            handler dédié (app.js) suffit à ouvrir la vue. -->
       <div class="nav-item" id="nav-setlists">
-        <span class="ico">≡</span> Setlists
+        <span class="ico"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-list"/></svg></span> Setlists
         <span class="badge" id="badge-sets">0</span>
       </div>
 
-      <div class="nav-label">Tags</div>
-      <div id="tag-list">
-        <!-- Généré dynamiquement -->
-      </div>
+      <!-- Cadran et tags : dessinés par app.js (buildDial, renderTagList) -->
+      <div class="nav-label" id="dial-label">Tonalités</div>
+      <svg id="key-dial" class="dial" viewBox="-108 -108 216 216" role="group" aria-labelledby="dial-label"></svg>
+
+      <div class="nav-label" id="tag-label">Tags</div>
+      <div id="tag-list" class="chips" role="group" aria-labelledby="tag-label"></div>
       </nav>
 
       <div class="sidebar-foot">
         <div class="nav-item" id="nav-settings">
-          <span class="ico">⚙</span> Réglages
+          <span class="ico"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-gear"/></svg></span> Réglages
         </div>
       </div>
     </aside>
@@ -237,14 +246,19 @@
       <header class="topbar">
         <button id="lib-menu-toggle" class="drawer-toggle btn" aria-label="Ouvrir le menu"
                 aria-expanded="false" aria-controls="lib-sidebar">☰</button>
-        <h1 id="lib-title">Tous les morceaux</h1>
-        <span class="count-pill" id="lib-count"></span>
+        <h1 id="lib-title" tabindex="-1">Tous les morceaux</h1>
+        <button type="button" id="lib-key" class="key-chip" hidden><b></b><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-x"/></svg></button>
+        <span class="count-pill" id="lib-count" role="status"></span>
         <div class="lib-search-wrap">
-          <span class="search-ico">⌕</span>
+          <span class="search-ico"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-search"/></svg></span>
           <input id="lib-search" type="search"
                  placeholder="Rechercher un titre, un artiste, un accord…"
                  aria-label="Rechercher un titre, un artiste ou un accord"
                  autocomplete="off" />
+        </div>
+        <div class="view-switch" id="lib-view" role="group" aria-label="Affichage">
+          <button type="button" data-view="fiches" aria-label="Fiches" title="Fiches"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-fiches"/></svg><span>Fiches</span></button>
+          <button type="button" data-view="index" aria-label="Index" title="Index"><svg class="picto" aria-hidden="true" focusable="false"><use href="#ico-index"/></svg><span>Index</span></button>
         </div>
         <div class="sort-wrap">
           <select id="lib-sort" aria-label="Trier les morceaux">
@@ -745,6 +759,6 @@
   <!-- Lib QR (kazuhikoarase/qrcode-generator, MIT) — script CLASSIQUE volontairement
        (pas module) : expose le global `qrcode` attendu par renderPupitreQR. Charger AVANT app.js. -->
   <script src="./vendor/qrcode.min.js"></script>
-  <script type="module" src="./app.js?v=44"></script>
+  <script type="module" src="./app.js?v=45"></script>
 </body>
 </html>

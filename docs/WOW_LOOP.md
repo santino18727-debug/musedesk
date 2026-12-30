@@ -348,3 +348,37 @@ marges ne tenaient pas dans un écran ; un filet suffit à séparer deux titres.
 **Verdict attendu, à confirmer sur la vraie tablette**
 - Les dix titres se lisent debout, tablette sur pupitre, sans défiler.
 - La courbe aide à placer un morceau calme, ou elle se fait oublier. Si elle gêne, elle part.
+
+---
+
+### Plan des écrans restants, étape 3 : Bibliothèque, Fiches et Index (2026-12-30) : ⏳ EN ATTENTE DU VERDICT
+
+**Intention** : les couleurs des cartes suivaient déjà le cycle des quintes, mais rien ne le disait.
+La Bibliothèque l'explique, s'en sert, et se lit comme une étagère de partitions ou comme la table
+d'un recueil. `?v=45` / `CACHE musedesk-v51`.
+
+**Fait**
+- **Le cadran des tonalités** (`dialSegments()`, bibliotheque.js) : vingt-quatre cases, majeures
+  dehors, mineures dedans. Une case s'allume quand il reste un morceau à y jouer, et la toucher filtre.
+  Le filtre se cumule avec Favoris, Récents, les tags et la recherche. Une plaque à côté du titre le
+  rappelle : sur téléphone, le cadran est dans le tiroir.
+- **Fiches** : le dos coloré porte la tonalité à la place de l'initiale du titre. Vingt fiches entières
+  sur une tablette couchée, contre douze. Sur téléphone, la fiche se couche.
+- **Index** : lettrines, points de conduite, deux colonnes. Le répertoire est découpé en planches d'un
+  écran environ (`plates()`) : sur une seule page, il fallait descendre jusqu'à M puis remonter
+  chercher N. Rangé par artiste, l'artiste passe devant. L'Index s'imprime : c'est la liste du répertoire.
+- **Alphabet** : les lettres se partagent la hauteur (13 px au lieu de 10), suivent l'artiste quand il
+  range la liste, et s'effacent quand elle suit les dates. « 'Round Midnight » est à R, « Œuvre » à O.
+- **Récents** : du dernier ouvert au plus ancien, et non plus de A à Z.
+- **Tags** : tous, les plus fournis d'abord. Un tag nommé « recent » ne se prend plus pour le filtre.
+- **La lyre** revient dans le logo ; étoiles, horloge et loupe sont des traits, plus des caractères
+  dépendants de la police de l'appareil.
+
+**Retiré** : l'initiale en pochette, l'étiquette de tonalité et les pastilles de tags des cartes, les
+points de couleur des tags (ils imitaient les couleurs de tonalité sans rien vouloir dire). Un morceau
+sans accord a un dos neutre : il recevait une teinte au hasard, que le cadran aurait fait mentir. Les
+teintes ont quitté app.js pour styles.css (`[data-fifth]`).
+
+**Verdict attendu, à confirmer sur la vraie tablette**
+- On retrouve un morceau plus vite à l'Index qu'aux Fiches quand on connaît son titre.
+- Les cases intérieures du cadran se touchent du premier coup. Sinon, il grandit.
