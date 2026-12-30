@@ -44,9 +44,9 @@
   --accent-ink: #12131c; /* encre sombre = --bg : ~7.9:1 sur l'accent plein */
   --accent-tint: rgba(201,164,92,.14);
   --accent-line: rgba(201,164,92,.38);
-  /* « Le cran au-dessus » — G2/G7 : pointillé "cousu" (Setlists) — --accent-line
-     (.38) tombe à ≈2.1:1 sur --bg-glass, rejeté ; ce token à .6 calcule ≈3.3-
-     3.5:1 selon l'hôte (--bg-glass / --bg-2), cf. §9. */
+  /* « Le cran au-dessus » — G2 : pointillé "cousu" (barre latérale des Setlists) —
+     --accent-line (.38) tombe à ≈2.1:1 sur --bg-glass, rejeté ; ce token à .6
+     calcule ≈3.3:1, cf. §9. */
   --accent-stitch: rgba(201,164,92,.6);
   /* Composantes RGB de l'accent — pour les ombres/glows en rgba(var(--glow-rgb), α) */
   --glow-rgb: 201,164,92;
@@ -159,10 +159,9 @@
 
   /* « Le cran au-dessus » — 2 paliers Cormorant Garamond ajoutés à l'échelle
      display existante (7 usages inchangés, cf. direction-cran-au-dessus.md §5).
-     --fs-display-hero : wordmark du boot (G5/G4). --fs-display-kicker : sur-
-     titre FACULTATIF, non déployé dans cette passe (aucun hôte requis) —
-     token créé pour le handoff, text-transform:uppercase en usage (repli sûr,
-     small-caps non garanti sur le subset vendorisé). */
+     --fs-display-hero : wordmark du boot (G5/G4) et nom de la setlist.
+     --fs-display-kicker : sur-titre « Programme » (.set-kicker), en
+     text-transform:uppercase (small-caps non garanti sur le subset vendorisé). */
   --fs-display-hero: 40px;
   --fs-display-kicker: 18px;
 
@@ -261,7 +260,7 @@ body::before {
     radial-gradient(900px 500px at 8% 108%, rgba(233,228,210,.035), transparent 55%);
 }
 /* Grain vélin — feTurbulence + feColorMatrix (canal alpha seul, RGB à zéro) :
-   même recette que .card/.dialog/.panel/.song-row/.content ci-dessous, pour
+   même recette que .card/.dialog/.panel/.content ci-dessous, pour
    une matière "manuscrit" cohérente au lieu du bruit RVB brut d'origine. */
 body::after {
   content: "";
@@ -270,9 +269,9 @@ body::after {
 }
 
 /* Grain localisé — signature « stock imprimé » sur les surfaces (cartes, dialogues,
-   panneaux, lignes). Même bruit SVG que body::after, en overlay très discret.
+   panneaux). Même bruit SVG que body::after, en overlay très discret.
    L'hôte doit être position:relative ; le pseudo ne capture pas les événements.
-   Attaché directement en CSS (.card/.song-row sont générés en JS, pas de classe à poser). */
+   Attaché directement en CSS (.card est généré en JS, pas de classe à poser). */
 .grain-surface::after,
 .card::after,
 .content::after,
@@ -756,8 +755,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   filter: var(--sh-2-filter);
 }
 .card:active { transform: translateY(-1px); transition-duration: .08s; }
-/* Parité clavier ↔ souris — strictement le miroir de .song-row:focus-within
-   (itér.4) : la carte est un <article> NON focusable (Issue 10 : plus de
+/* Parité clavier ↔ souris (itér.4) : la carte est un <article> NON focusable (Issue 10 : plus de
    role=button, cf. app.js/renderGrid), donc `.card:focus-visible` ne pouvait
    jamais matcher et son `outline:none` faisait croire à un indicateur de
    remplacement inexistant. C'est le focus du titre .t (makeA11yButton) ou du
@@ -859,7 +857,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   transition: color var(--t-fast), background var(--t-fast);
 }
 /* WCAG 2.5.8 : cible tactile ≥24px sans grossir le glyphe (même pattern que
-   .card .fav::before / .row-x::before). */
+   .card .fav::before). */
 .alpha a::before { content: ""; position: absolute; inset: -7px; }
 .alpha a:hover { color: var(--text); background: var(--bg-2); }
 .alpha a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -1428,10 +1426,12 @@ body.pupitre-follower .conductor li button { pointer-events: none; }
   font-family: var(--display-xl); font-size: var(--fs-display-kicker); font-weight: 600;
   line-height: 1; letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
 }
+/* ☰ vit dans ce sur-titre : il ne doit pas hériter de son interligne serré. */
+.set-kicker .drawer-toggle { line-height: normal; min-height: 44px; }
 .detail-head h1 {
   font-family: var(--display-xl); font-size: var(--fs-display-hero); font-weight: 700;
   letter-spacing: -.02em; line-height: 1.08; margin-top: 6px;
-  font-variant-numeric: lining-nums; overflow-wrap: anywhere;
+  font-variant-numeric: lining-nums; overflow-wrap: anywhere; text-wrap: balance;
 }
 .set-meta { color: var(--text-2); font-size: 14px; margin-top: 5px; }
 .set-actions { display: flex; gap: 8px; align-items: center; flex: none; padding-bottom: 4px; }
@@ -1484,11 +1484,13 @@ p.curve-cap { margin-bottom: 8px; }
 .curve-pt.unknown::before { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--text-3), 0 0 0 2px var(--bg); }
 .curve-pt b {
   position: absolute; bottom: 100%; left: 0; transform: translateX(-50%); margin-bottom: 9px;
+  /* Fond plein : au creux d'une longue setlist, le tracé passait sur le chiffre. */
+  z-index: 1; padding: 0 1px; background: var(--bg); border-radius: 3px;
   font-size: 12px; font-weight: 600; font-style: normal; line-height: 1; white-space: nowrap;
   color: var(--text-2); font-variant-numeric: tabular-nums;
 }
-.curve-pt.first b { left: -5px; transform: none; }
-.curve-pt.last b { left: auto; right: -5px; transform: none; }
+.curve-pt.first b { left: -6px; transform: none; }
+.curve-pt.last b { left: auto; right: -6px; transform: none; }
 .curve-keys { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; }
 .curve-keys span {
   height: 22px; display: grid; place-items: center; overflow: hidden; border-radius: 3px;
@@ -1498,7 +1500,8 @@ p.curve-cap { margin-bottom: 8px; }
 .curve-keys .none { background: var(--bg-2); }
 .curve-keys b { font-size: 12px; font-weight: 700; }
 /* Setlist très longue : la couleur suffit, un nom coupé en deux ne dit plus rien. */
-@container (max-width: 25px) { .curve-keys b { display: none; } }
+@container (max-width: 29px) { .curve-keys b { font-size: 11px; } }
+@container (max-width: 26px) { .curve-keys b { display: none; } }
 /* À l'ouverture seulement, le concert se dessine de gauche à droite. */
 .set-curve:not(.no-anim) .curve-plot { animation: curveReveal .7s var(--ease-out-expo) both; }
 @keyframes curveReveal {
@@ -1539,15 +1542,20 @@ p.curve-cap { margin-bottom: 8px; }
 .song-info {
   flex: 1; min-width: 0; align-self: stretch;
   display: flex; align-items: center; gap: 12px; white-space: nowrap;
+  padding: 4px 6px; margin: 0 -6px; /* l'anneau de focus entoure le texte sans le mordre */
 }
 .song-info .t {
-  /* 22px : lisible à un mètre, au-dessus du plancher de 18px de Cormorant. */
-  font-family: var(--display-xl); font-size: 22px; font-weight: 700; line-height: 1.2;
-  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  /* 22px : lisible à un mètre, au-dessus du plancher de 18px de Cormorant. Deux lignes
+     plutôt que des points de suspension : un titre coupé ne s'annonce pas. Le padding
+     bas garde entiers les jambages, que l'overflow rognait. */
+  font-family: var(--display-xl); font-size: 22px; font-weight: 700; line-height: 1.1;
+  font-variant-numeric: lining-nums; padding-bottom: .12em; text-wrap: balance;
+  min-width: 0; overflow: hidden; white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
 .song-info .a {
   font-size: 14px; color: var(--text-2); padding-top: 3px;
-  /* L'artiste s'efface en premier, le titre ne se coupe qu'en dernier recours. */
+  /* L'artiste s'efface en premier, le titre ne se replie qu'ensuite. */
   flex-shrink: 99999; min-width: 0; overflow: hidden; text-overflow: ellipsis;
 }
 /* Points de conduite : l'œil passe du titre à la tonalité sans changer de ligne. */
@@ -1570,20 +1578,22 @@ p.curve-cap { margin-bottom: 8px; }
 }
 .row-actions .lbl, .row-more { display: none; }
 .row-actions .picto { width: 16px; height: 16px; }
-.row-move:not(:disabled):hover, .row-more:hover { color: var(--text); background: var(--bg-3); }
 .row-move:disabled { opacity: .25; cursor: default; }
 /* Teinte danger dès le repos, l'action retire le morceau ; rouge vif au survol. */
 .row-x { color: color-mix(in srgb, var(--danger-bright) 60%, var(--text-2)) !important; }
-.row-x:hover { color: var(--danger-bright) !important; background: var(--danger-tint) !important; }
 .song-info:focus-visible, .row-actions button:focus-visible, .row-more:focus-visible {
   outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-xs);
 }
 .song-row:has(:focus-visible) { background-color: var(--bg-1); }
+/* Survols réservés à la souris : au doigt ils restent allumés après le geste. */
 @media (hover: hover) {
   .song-row:hover { background-color: var(--bg-1); }
+  .row-move:not(:disabled):hover, .row-more:hover { color: var(--text); background: var(--bg-3); }
+  .row-x:hover { color: var(--danger-bright) !important; background: var(--danger-tint) !important; }
   /* Poignée de glisser, à la souris seulement : au doigt, ce sont les flèches. */
   .num::before {
-    content: "⠿"; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    content: "⠿"; content: "⠿" / ""; /* muet pour les lecteurs d'écran */
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
     font: 14px/1 var(--sans); color: var(--text-3); opacity: 0; transition: opacity var(--t-fast);
   }
   .num { cursor: grab; }
@@ -1597,6 +1607,13 @@ p.curve-cap { margin-bottom: 8px; }
 }
 .drop-before::after { top: -2px; }
 .drop-after::after { bottom: -2px; }
+
+/* Tablette couchée étroite : « capo 2, original en C » se replie pour laisser la place
+   au titre et à l'artiste. */
+@media (min-width: 901px) and (max-width: 1100px) {
+  .song-info .dots { min-width: 0; }
+  .song-info .how { white-space: normal; max-width: 92px; text-align: right; line-height: 1.15; padding-top: 0; }
+}
 
 .add-row {
   display: flex; align-items: center; gap: 14px; width: 100%; min-height: 46px;
@@ -1803,7 +1820,10 @@ p.curve-cap { margin-bottom: 8px; }
 .picker-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pi-text { flex: 1; min-width: 0; }
 .pi-text span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pi-title { font-family: var(--display-xl); font-size: 20px; font-weight: 700; line-height: 1.15; color: var(--text); }
+.pi-title {
+  font-family: var(--display-xl); font-size: 20px; font-weight: 700; line-height: 1.2; color: var(--text);
+  font-variant-numeric: lining-nums;
+}
 .pi-artist { font-size: 13px; color: var(--text-2); }
 .picker-none { padding: 18px 16px; color: var(--text-2); font-size: 14px; }
 
@@ -2183,7 +2203,8 @@ p.curve-cap { margin-bottom: 8px; }
 .toast-action {
   font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
   background: none; border: none; color: var(--accent);
-  padding: 4px 8px; border-radius: var(--r-xs);
+  /* 44px au doigt, sans épaissir le message : c'est le seul rattrapage d'un retrait. */
+  padding: 13px 12px; margin: -10px -8px -10px 0; border-radius: var(--r-xs);
   flex-shrink: 0;
   transition: background var(--t-fast), color var(--t-fast);
 }
@@ -2337,12 +2358,8 @@ p.curve-cap { margin-bottom: 8px; }
   .set-title, .set-actions { flex: 1 1 100%; }
   .play-btn { flex: 1; justify-content: center; }
   .song-row { min-height: 60px; }
-  .song-info { display: block; align-self: center; padding: 7px 0; white-space: normal; }
-  /* Deux lignes plutôt que des points de suspension : un titre coupé ne s'annonce pas. */
-  .song-info .t {
-    font-size: 21px; line-height: 1.1; text-wrap: balance;
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  }
+  .song-info { display: block; align-self: center; padding: 7px 6px; white-space: normal; }
+  .song-info .t { font-size: 21px; }
   .song-info .a, .song-info .how { font-size: 13px; line-height: 1.3; }
   .song-info .a:not(:empty) + .dots + .how:not(:empty)::before { content: ", "; }
   .song-info .dots { display: none; }
@@ -3224,6 +3241,10 @@ body:not(.concert-live) .picker-item.taken {
   .capo span.on { outline: 2px solid CanvasText; outline-offset: -2px; }
   #btn-pupitre.active { outline: 2px solid CanvasText; }
   .box.on { outline: 2px solid CanvasText; }
+  .drop-before::after, .drop-after::after { background: Highlight; forced-color-adjust: none; }
+  .btn:focus-visible, .play-btn:focus-visible, .toast-action:focus-visible {
+    outline: 2px solid Highlight; outline-offset: 2px;
+  }
   /* Les fonds sautent : sans contour, la courbe perdait ses points. */
   .curve-pt::before { border: 2px solid CanvasText; }
   .curve-pt:not(.unknown)::before { background: CanvasText; forced-color-adjust: none; }

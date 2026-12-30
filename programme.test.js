@@ -19,6 +19,14 @@ test('seuls les deux extremes portent leur chiffre, au premier morceau concerne'
   assert.deepEqual(points.map((p) => p.label), ['60', '150 bpm', '', '', '']);
 });
 
+test('deux extremes voisins et presque egaux ne superposent pas leurs chiffres', () => {
+  const labels = (values) => tempoCurve(values).points.map((p) => p.label).filter(Boolean);
+  const flat = Array(8).fill(98);
+  assert.deepEqual(labels([...flat, 100, 96]), ['100 bpm']);
+  assert.deepEqual(labels([...flat, 110, 96]), ['110 bpm', '96']);
+  assert.deepEqual(labels([100, ...flat, 96]), ['100 bpm', '96']);
+});
+
 test('un concert au tempo egal reste une ligne plate au milieu', () => {
   const { points } = tempoCurve([90, 90, 90]);
   assert.deepEqual(points.map((p) => p.y), [50, 50, 50]);

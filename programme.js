@@ -30,7 +30,11 @@ export function tempoCurve(values) {
   };
 
   const highest = bpms.indexOf(max);
-  const lowest = min === max ? -1 : bpms.indexOf(min);
+  const low = bpms.indexOf(min);
+  // Sur un téléphone, deux extrêmes voisins et presque égaux écriraient « 100 bpm96 » :
+  // seul le plus rapide garde alors son chiffre.
+  const touching = max - min < 12 && Math.abs(highest - low) * 9 <= bpms.length;
+  const lowest = min === max || touching ? -1 : low;
   const points = bpms.map((bpm, i) => ({
     x: ((i + 0.5) * 100) / bpms.length,
     y: bpm === null ? between(i) : heightOf(i),
