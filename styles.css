@@ -368,7 +368,10 @@ body.concert-live .content { --grain-op: var(--grain-concert-op); }
 }
 
 /* Entrée discrète des vues actives — cadence ample (--t-slow) */
-.view:not([hidden]) { animation: viewFade var(--t-slow) both; }
+/* `backwards` et surtout pas `both` : le remplissage final laissait un transform sur la
+   vue, donc un contexte d'empilement. Le tiroir du téléphone (z-index 60) y restait
+   enfermé SOUS son voile (55), et aucun de ses boutons ne répondait au doigt. */
+.view:not([hidden]) { animation: viewFade var(--t-slow) backwards; }
 
 /* ============================================================
    BOUTONS

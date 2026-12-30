@@ -307,6 +307,8 @@ Les itérations livrées entre `?v=24` et `?v=42` ne figurent pas dans ce journa
   Transpose et Scroll de 159 px sous le doigt.
 - **Au toucher** : croix et flèches des setlists visibles, or conservé sur les boutons, champ de
   recherche sur sa propre ligne sous 900 px, ligne de progression rangée au bord.
+- **Menu du téléphone** : ses boutons répondent. L'animation d'entrée des vues enfermait le tiroir
+  sous son voile ; seul le mouvement réduit y échappait, et c'est ainsi que l'app était testée.
 - **Impression** : seule la vue affichée sort, en noir.
 
 **Verdict attendu, à confirmer sur la vraie tablette**
