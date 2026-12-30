@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <title>MuseDesk</title>
-  <link rel="stylesheet" href="./styles.css?v=43" />
+  <link rel="stylesheet" href="./styles.css?v=44" />
   <!-- Audit A11y — le voile d'ouverture (#boot-veil, z-index 95, background
        OPAQUE) n'est retiré du DOM que par playBootSequence(). Sans scripts il
        reste en place et recouvre INTÉGRALEMENT le <noscript> du body, qui est
@@ -135,6 +135,17 @@
       <symbol id="illu-seal" viewBox="0 0 24 24">
         <path class="illu-main" d="M4 12.5 L9.5 18 L20 6" pathLength="100" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
       </symbol>
+
+      <!-- Pictogrammes au trait (picto(), app.js). Trait et couleur viennent de
+           .picto dans styles.css : ils s'héritent à travers <use>. -->
+      <symbol id="ico-play" viewBox="0 0 20 20"><path d="M6 4l11 6-11 6z" fill="currentColor"/></symbol>
+      <symbol id="ico-pen" viewBox="0 0 20 20"><path d="M4 16l1-4 8.5-8.5 3 3L8 15z"/></symbol>
+      <symbol id="ico-bin" viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/></symbol>
+      <symbol id="ico-up" viewBox="0 0 20 20"><path d="M10 16V5M5.5 9.5L10 5l4.5 4.5"/></symbol>
+      <symbol id="ico-down" viewBox="0 0 20 20"><path d="M10 4v11M5.5 10.5L10 15l4.5-4.5"/></symbol>
+      <symbol id="ico-x" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></symbol>
+      <symbol id="ico-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+      <symbol id="ico-grip" viewBox="0 0 20 20"><g fill="currentColor" stroke="none"><circle cx="7" cy="5" r="1.4"/><circle cx="13" cy="5" r="1.4"/><circle cx="7" cy="10" r="1.4"/><circle cx="13" cy="10" r="1.4"/><circle cx="7" cy="15" r="1.4"/><circle cx="13" cy="15" r="1.4"/></g></symbol>
     </defs>
   </svg>
 
@@ -696,8 +707,8 @@
   <dialog id="picker-dialog" class="dialog" aria-labelledby="picker-dialog-title">
     <h2 id="picker-dialog-title">Ajouter un morceau</h2>
     <!-- Rendu couvert par .dialog input (styles.css) ; seul margin-bottom n'y figure pas -->
-    <input id="picker-search" type="search" placeholder="Filtrer…"
-           aria-label="Filtrer les morceaux" style="margin-bottom:10px" />
+    <input id="picker-search" type="search" placeholder="Titre ou artiste…"
+           aria-label="Chercher un morceau par titre ou artiste" style="margin-bottom:10px" />
     <div class="song-picker-list" id="picker-list">
       <!-- Généré par app.js -->
     </div>
@@ -734,6 +745,6 @@
   <!-- Lib QR (kazuhikoarase/qrcode-generator, MIT) — script CLASSIQUE volontairement
        (pas module) : expose le global `qrcode` attendu par renderPupitreQR. Charger AVANT app.js. -->
   <script src="./vendor/qrcode.min.js"></script>
-  <script type="module" src="./app.js?v=43"></script>
+  <script type="module" src="./app.js?v=44"></script>
 </body>
 </html>

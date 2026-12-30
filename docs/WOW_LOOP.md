@@ -318,3 +318,31 @@ Les itérations livrées entre `?v=24` et `?v=42` ne figurent pas dans ce journa
 
 **Laissé pour les étapes suivantes** : en deux colonnes, la ligne de progression quitte l'écran dès
 la 2ᵉ page ; restaurer sur une tablette neuve double les morceaux de démonstration.
+
+---
+
+### Plan des écrans restants, étape 2 : Setlists, « Le Programme » (2026-12-30) : ⏳ EN ATTENTE DU VERDICT
+
+**Intention** : une setlist se lit comme une feuille de concert posée sur un pupitre, pas comme une
+liste de fiches. `?v=44` / `CACHE musedesk-v50`.
+
+**Fait**
+- **La courbe du concert** (`tempoCurve()`, programme.js) : un point par morceau à la hauteur de son
+  tempo, au-dessus du ruban des tonalités. Un morceau sans tempo est un point vide. Sous trois tempos
+  connus, la courbe se cache et dit pourquoi. Tout est en pourcentages, rien n'est mesuré.
+- **La tonalité jouée** : « Creep » baissé de deux demi-tons affiche F, « original en G ».
+- **Dix morceaux sur une tablette couchée** : lignes de 46 px, titres en Cormorant 22 px. Sous 900 px
+  le titre passe sur deux lignes au lieu d'être coupé.
+- **Déplacer, retirer** : flèches et croix toujours visibles ; sur téléphone elles se déplient, avec
+  leur nom, sous la ligne dont on touche la poignée. À la souris, un trait doré annonce la place.
+- **Ajouter un morceau** : toute la ligne répond, la fenêtre ne change plus de taille en tapant.
+- **Morceau effacé ailleurs mais encore cité** : ni compté ni ouvert. Le concert démarrait sur une
+  page vide quand c'était le premier.
+- **Sans aucune setlist**, le téléphone garde son bouton de menu.
+
+**Retiré** : cadre, relief, grain et perforations des lignes de setlist. Dix cadres creusés et leurs
+marges ne tenaient pas dans un écran ; un filet suffit à séparer deux titres.
+
+**Verdict attendu, à confirmer sur la vraie tablette**
+- Les dix titres se lisent debout, tablette sur pupitre, sans défiler.
+- La courbe aide à placer un morceau calme, ou elle se fait oublier. Si elle gêne, elle part.
