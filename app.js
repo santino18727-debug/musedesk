@@ -910,8 +910,14 @@ function reselect({ animate = false } = {}) {
 const fifthAttr = (key) => { const f = fifthOf(key); return f === null ? '' : ` data-fifth="${f}"`; };
 
 const titleOf = (song) => song.title || 'Sans titre';
-// « Californication » ne tient pas sur une fiche au corps normal : il perdait sa dernière lettre.
-const hasLongWord = (title) => title.split(/[\s-]+/).some((word) => word.length > 11);
+// Largeur du mot le plus long, en cadratins : la fiche en tire le corps du titre, sinon
+// « Californication » et « HALLELUJAH » perdaient leur dernière lettre à la ligne. Mesurée,
+// pas comptée : dix capitales sont plus larges que douze minuscules.
+const ruler = document.createElement('canvas').getContext('2d');
+const longestWord = (title) => {
+  ruler.font = '700 100px "Cormorant Garamond", Georgia, serif';
+  return Math.max(1, ...title.split(/[\s-]+/).map((word) => ruler.measureText(word).width / 100)).toFixed(2);
+};
 const favButton = (song) => `<button type="button" class="fav${song.favorite ? ' on' : ''}" title="Favori"
   aria-label="${escapeHTML(`« ${titleOf(song)} » en favori`)}" aria-pressed="${!!song.favorite}">${picto('star')}</button>`;
 // Le titre est seul activable au clavier : la ligne entière contient déjà un <button>.
@@ -924,7 +930,7 @@ function cardHTML(song, field) {
   return `<article class="card" data-id="${escapeHTML(song.id)}"${field ? ` data-letter="${letterOf(song[field])}"` : ''}>
     <span class="spine${key.length > 2 ? ' tight' : ''}"${fifthAttr(key)} aria-hidden="true">${key ? escapeHTML(key) : picto('note')}</span>
     <div class="body">
-      <div class="t${hasLongWord(titleOf(song)) ? ' long' : ''}" ${openLabel(song, key)}>${escapeHTML(titleOf(song))}</div>
+      <div class="t" style="--word:${longestWord(titleOf(song))}" ${openLabel(song, key)}>${escapeHTML(titleOf(song))}</div>
       <div class="a">${escapeHTML(song.artist || '—')}</div>
       <div class="tg">${escapeHTML((song.tags || []).join(', '))}</div>
     </div>
@@ -1131,7 +1137,9 @@ function onAlphaClick(e) {
   const { top } = scroller.getBoundingClientRect();
   const start = goal.getBoundingClientRect().top - top - 18;
   const firstTitle = goal.querySelector('.entry').getBoundingClientRect().bottom - top - scroller.clientHeight + 8;
-  scroller.scrollBy({ top: Math.max(start, firstTitle), behavior });
+  const by = Math.max(start, firstTitle);
+  // Au-delà de deux écrans, d'un coup : le trajet durait plus que l'éclairage de la lettre.
+  scroller.scrollBy({ top: by, behavior: Math.abs(by) > 2 * scroller.clientHeight ? 'auto' : behavior });
   // La lettre arrive dans l'une des deux colonnes : elle se signale.
   goal.classList.add('found');
 }
