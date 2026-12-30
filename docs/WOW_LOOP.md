@@ -288,3 +288,31 @@ qui restaient au-dessus du seuil. `?v=24` / `CACHE musedesk-v30`, **38/38 tests*
 - Bornes de validation de `localStorage` reprises de `changeFont()` (14–48) et
   `setScrollSpeed()` (1–10), pas inventées — un `localStorage` corrompu ne peut pas produire
   une taille de police absurde.
+
+---
+
+### Plan des écrans restants, étape 1 : les réparations (2026-12-30) : ⏳ EN ATTENTE DU VERDICT
+
+**Intention** : avant d'embellir Setlists, Bibliothèque, Ajout et Pupitre, réparer ce qui coûte
+du travail ou un morceau en concert. Aucune refonte. `?v=43` / `CACHE musedesk-v49`.
+Les itérations livrées entre `?v=24` et `?v=42` ne figurent pas dans ce journal.
+
+**Fait**
+- **Restaurer** (`restoreBackup()`, db.js) : la version la plus récente gagne, rien n'est supprimé,
+  un morceau effacé revient et reprend sa place dans ses setlists.
+- **Pages** : les chevrons `.tap` sont voisins de `#reader-content` et ne captent plus le doigt.
+  Le clic est lu par position (`tapAt()`, app.js). Sur un accord, ses lettres l'emportent sur le bord.
+- **Pupitre** : une coupure se dit aussitôt, au leader comme au suiveur, et le leader renvoie sa
+  position en revenant. En concert, le témoin se pose SOUS la barre : dans la barre, il décalait
+  Transpose et Scroll de 159 px sous le doigt.
+- **Au toucher** : croix et flèches des setlists visibles, or conservé sur les boutons, champ de
+  recherche sur sa propre ligne sous 900 px, ligne de progression rangée au bord.
+- **Impression** : seule la vue affichée sort, en noir.
+
+**Verdict attendu, à confirmer sur la vraie tablette**
+- Toucher trois fois le bord droit d'un long morceau tourne trois pages.
+- Couper le Wi-Fi pendant un concert partagé fait apparaître « Liaison coupée » en moins d'une
+  minute, sans qu'aucun bouton ne bouge.
+
+**Laissé pour les étapes suivantes** : en deux colonnes, la ligne de progression quitte l'écran dès
+la 2ᵉ page ; restaurer sur une tablette neuve double les morceaux de démonstration.

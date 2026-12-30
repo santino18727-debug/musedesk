@@ -73,7 +73,15 @@ function tx(stores, mode, fn) {
         const transaction = db.transaction(storeList, mode);
         const storeMap = {};
         storeList.forEach((s) => { storeMap[s] = transaction.objectStore(s); });
-        const result = fn(storeList.length === 1 ? storeMap[storeList[0]] : storeMap);
+        let result;
+        try {
+          result = fn(storeList.length === 1 ? storeMap[storeList[0]] : storeMap);
+        } catch (err) {
+          // Sans abandon explicite, les écritures déjà en file seraient validées.
+          transaction.abort();
+          reject(err);
+          return;
+        }
         transaction.oncomplete = () => resolve(result.value);
         transaction.onerror   = () => reject(transaction.error);
         transaction.onabort   = () => reject(transaction.error);
@@ -190,6 +198,109 @@ export function importAll(songs) {
   return tx(STORE, 'readwrite', (store) => {
     (songs || []).forEach((s) => store.put(s));
     return { value: songs.length };
+  });
+}
+
+// ============================================================
+// RESTAURATION D'UNE COPIE
+// ============================================================
+
+const asText = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+const asTexts = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+const asDate = (v) => (typeof v === 'string' ? v : '');
+
+// Remet UN enregistrement de la copie aux types que l'application attend, ou rend
+// null s'il n'a pas d'identifiant. Un titre en nombre ou une setlist sans liste de
+// morceaux, écrits tels quels, empêcheraient l'application de démarrer.
+export function readRecord(raw, type) {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return null;
+  if (raw.deleted) {
+    return { id: raw.id, deleted: true, deletedAt: asDate(raw.deletedAt), updatedAt: asDate(raw.updatedAt) };
+  }
+  const dates = { createdAt: asDate(raw.createdAt), updatedAt: asDate(raw.updatedAt) };
+  if (type === 'setlist') {
+    const overrides = raw.overrides && typeof raw.overrides === 'object' && !Array.isArray(raw.overrides) ? raw.overrides : {};
+    return { ...raw, ...dates, name: asText(raw.name) || 'Setlist sans nom', songIds: asTexts(raw.songIds), overrides };
+  }
+  return {
+    ...raw, ...dates,
+    title: asText(raw.title) || 'Sans titre', artist: asText(raw.artist),
+    content: asText(raw.content), tags: asTexts(raw.tags), lastOpenedAt: asDate(raw.lastOpenedAt),
+  };
+}
+
+// Décide ce que devient UN enregistrement de la copie face à celui de l'appareil.
+// Rend l'enregistrement à écrire, ou null pour garder l'appareil tel quel.
+//   - Restaurer ne supprime jamais : une suppression notée dans la copie n'efface
+//     pas un morceau présent ici.
+//   - Un morceau supprimé ici mais présent dans la copie revient. Il est redaté,
+//     sinon la prochaine synchro le ré-effacerait (suppression plus récente).
+//   - Présent des deux côtés : la version la plus récente gagne.
+export function pickRestored(local, incoming, now) {
+  if (!local) return incoming;
+  if (incoming.deleted) {
+    return local.deleted && (incoming.updatedAt || '') > (local.updatedAt || '') ? incoming : null;
+  }
+  if (local.deleted) return { ...incoming, updatedAt: now, syncState: 'dirty' };
+  return (incoming.updatedAt || '') > (local.updatedAt || '') ? incoming : null;
+}
+
+// Supprimer un morceau le retire aussi de ses setlists. S'il revient par la copie,
+// il doit y reprendre sa place, sa transposition et son capo. Rend la setlist de
+// l'appareil complétée, ou null si aucun morceau revenu n'y manque.
+export function putBackSongs(local, incoming, revived, now) {
+  if (!local || local.deleted || incoming.deleted) return null;
+  const songIds = [...(local.songIds || [])];
+  const overrides = { ...local.overrides };
+  let changed = false;
+  incoming.songIds.forEach((id, i) => {
+    if (!revived.has(id) || songIds.includes(id)) return;
+    // Juste après le plus proche prédécesseur encore présent, sinon en tête.
+    const previous = incoming.songIds.slice(0, i).reverse().find((p) => songIds.includes(p));
+    songIds.splice(previous === undefined ? 0 : songIds.indexOf(previous) + 1, 0, id);
+    if (incoming.overrides[id]) overrides[id] = incoming.overrides[id];
+    changed = true;
+  });
+  return changed ? { ...local, songIds, overrides, updatedAt: now } : null;
+}
+
+// Fusionne une copie dans la base, en une seule transaction : tout passe ou rien.
+// Rend le nombre d'éléments (hors suppressions) écrits et gardés, par type, et le
+// nombre d'enregistrements illisibles laissés de côté.
+export function restoreBackup({ songs, setlists }) {
+  const now = new Date().toISOString();
+  let skipped = 0;
+  const readable = (list, type) => (Array.isArray(list) ? list : []).flatMap((raw) => {
+    const record = readRecord(raw, type);
+    if (!record) skipped += 1;
+    return record ? [record] : [];
+  });
+  const newSongs = readable(songs, 'song');
+  const newSetlists = readable(setlists, 'setlist');
+  if (skipped && !newSongs.length && !newSetlists.length) {
+    return Promise.reject(new Error('aucun enregistrement lisible'));
+  }
+  const revived = new Set();
+  const result = { value: { songs: { written: 0, kept: 0 }, setlists: { written: 0, kept: 0 }, skipped } };
+  return tx([STORE, STORE_SL], 'readwrite', (stores) => {
+    const merge = (store, list, count, decide) => {
+      for (const incoming of list) {
+        store.get(incoming.id).onsuccess = (e) => {
+          const record = decide(e.target.result, incoming);
+          if (record) store.put(record);
+          if (!incoming.deleted) count[record ? 'written' : 'kept'] += 1;
+        };
+      }
+    };
+    // Les réponses d'une transaction arrivent dans l'ordre des demandes : tous les
+    // morceaux sont tranchés avant la première setlist.
+    merge(stores[STORE], newSongs, result.value.songs, (local, incoming) => {
+      if (local && local.deleted && !incoming.deleted) revived.add(incoming.id);
+      return pickRestored(local, incoming, now);
+    });
+    merge(stores[STORE_SL], newSetlists, result.value.setlists, (local, incoming) =>
+      pickRestored(local, incoming, now) || putBackSongs(local, incoming, revived, now));
+    return result;
   });
 }
 

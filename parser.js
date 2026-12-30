@@ -265,3 +265,12 @@ export function renderSongHTML(raw, opts = {}) {
     })
     .join('');
 }
+
+// Texte comparable pour la recherche : sans accents ni casse, ligatures et
+// apostrophes ramenées à ce que l'on tape (« boheme » trouve « La Bohème »).
+export function foldText(text) {
+  return String(text ?? '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[’ʼ]/g, "'");
+}
