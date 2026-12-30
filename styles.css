@@ -368,7 +368,10 @@ body.concert-live .content { --grain-op: var(--grain-concert-op); }
 }
 
 /* Entrée discrète des vues actives — cadence ample (--t-slow) */
-.view:not([hidden]) { animation: viewFade var(--t-slow) both; }
+/* `backwards` et surtout pas `both` : le remplissage final laissait un transform sur la
+   vue, donc un contexte d'empilement. Le tiroir du téléphone (z-index 60) y restait
+   enfermé SOUS son voile (55), et aucun de ses boutons ne répondait au doigt. */
+.view:not([hidden]) { animation: viewFade var(--t-slow) backwards; }
 
 /* ============================================================
    BOUTONS
@@ -415,7 +418,14 @@ body.concert-live .content { --grain-op: var(--grain-concert-op); }
   border-color: transparent; color: var(--accent-ink); font-weight: 700;
   box-shadow: var(--sh-plate);
 }
-.btn-primary:hover { filter: brightness(1.08); }
+/* .btn:hover (plus spécifique) posait son fond indigo sous l'encre sombre : texte
+   illisible à la souris, et au doigt où le survol reste collé après l'appui. */
+.btn-primary:hover {
+  background: linear-gradient(180deg, var(--accent),
+              color-mix(in srgb, var(--accent) 85%, var(--accent-strong)));
+  border-color: transparent;
+  filter: brightness(1.08);
+}
 .btn-primary:active { filter: brightness(1.02); }
 /* Variante danger — actions destructives. Issue A11y (Partition Gravée) :
    --danger seul tombait à ~3.8:1 sur --bg-2 (échec AA) ; --danger-bright
@@ -430,7 +440,6 @@ body.concert-live .content { --grain-op: var(--grain-concert-op); }
    (#btn-font-dec/inc), pour que le follower règle SA propre taille de texte. */
 body.pupitre-follower .livebar,
 body.pupitre-follower #transpose-panel,
-body.pupitre-follower .tap,
 body.pupitre-follower #btn-twocol,
 body.pupitre-follower #btn-transpose-toggle,
 body.pupitre-follower #btn-scroll,
@@ -442,6 +451,19 @@ body.pupitre-follower #btn-transpose-toggle,
 body.pupitre-follower #btn-scroll,
 body.pupitre-follower #btn-edit-song,
 body.pupitre-follower #btn-pupitre { opacity: .45; }
+/* Le suiveur ne tourne pas les pages : pas de chevrons qui ne répondent pas. */
+body.pupitre-follower .tap { display: none; }
+
+/* Le bandeau prend sa hauteur dans l'écran au lieu de pousser la page dehors :
+   les vues (100dvh chacune) débordaient de toute la hauteur du bandeau. */
+body.pupitre-follower {
+  display: flex; flex-direction: column;
+  height: 100vh; height: 100dvh; overflow: hidden;
+}
+body.pupitre-follower > main { flex: 1; min-height: 0; }
+body.pupitre-follower #view-library,
+body.pupitre-follower #view-reader,
+body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 
 /* F4 — indicateur de session Pupitre active sur le bouton toolbar (leader) :
    vert « en direct », rouge si le relais tombe. #id.active > .btn.active. */
@@ -561,7 +583,9 @@ body.pupitre-follower #btn-pupitre { opacity: .45; }
   color: var(--accent); border-color: var(--accent-line);
   background: var(--accent-tint);
 }
-.import-btn { margin-bottom: 4px; justify-content: center; }
+/* flex-shrink:0 — seul élément compressible de la barre latérale, il s'écrasait en
+   liseré dès que l'écran manquait de hauteur. La barre, elle, sait défiler. */
+.import-btn { margin-bottom: 4px; justify-content: center; flex-shrink: 0; }
 .tag-chip { display: inline-flex; align-items: center; gap: 6px; }
 .tag-chip .dot { width: 8px; height: 8px; border-radius: 50%; }
 .sidebar-foot { margin-top: auto; padding-top: 16px; }
@@ -878,7 +902,8 @@ body.pupitre-follower #btn-pupitre { opacity: .45; }
 .content {
   flex: 1; overflow: auto;
   font-family: var(--mono); line-height: 1.2;
-  padding: var(--s-8) var(--s-9) 100px;
+  --pad-top: var(--s-8);
+  padding: var(--pad-top) var(--s-9) 100px;
   font-size: 26px; position: relative; color: var(--text);
   /* Partition Gravée #4 : page vélin/gravée — le grain vient de .content::after
      (rejointe au sélecteur .grain-surface partagé ci-dessus) ; ce vignettage
@@ -968,37 +993,32 @@ body.pupitre-follower #btn-pupitre { opacity: .45; }
   position: absolute; top: 70px; bottom: 90px; width: 13%;
   display: flex; align-items: center; justify-content: center;
   color: var(--text-2); font-size: 34px; opacity: 0;
-  transition: opacity var(--t); pointer-events: auto; cursor: pointer;
-  z-index: 4; user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: opacity var(--t); pointer-events: none;
+  z-index: 4; user-select: none;
 }
+.content.on-tap { cursor: pointer; }
 /* Chevrons calés dans la marge de .content, jamais par-dessus les paroles. */
 .tap.l { left: 0; justify-content: flex-start; padding-left: 14px; background: linear-gradient(90deg, rgba(201,164,92,.07), transparent); }
 .tap.r { right: 0; justify-content: flex-end; padding-right: 14px; background: linear-gradient(270deg, rgba(201,164,92,.07), transparent); }
-.content:hover .tap { opacity: .28; }
-.tap:hover { opacity: .6 !important; }
-.tap:active { opacity: .85 !important; }
+.content:hover ~ .tap { opacity: .28; }
+/* .hot : posée par app.js quand le pointeur ou le doigt est dans la zone. */
+.tap.hot { opacity: .6 !important; }
+.content:active ~ .tap.hot { opacity: .85 !important; }
 /* Sur écran tactile (pas de hover) : indice permanent discret des zones */
 @media (hover: none) {
   /* Contexte scène en faible lumière : l'indice doit rester perceptible */
-  .tap { opacity: .3; }
-  /* Sans hover (tablette tactile), le bouton « retirer » doit rester visible
-     et atteignable au doigt — sinon il est invisible et inutilisable. */
-  .row-x { opacity: 1; }
-  /* C1 — idem pour les boutons ↑/↓ de réordonnancement */
-  .row-move { opacity: 1; }
-  .row-move:disabled { opacity: .25; }
+  .tap, .content:hover ~ .tap { opacity: .3; }
 }
 
 /* Item 4 (itér.6) : fin de set silencieuse — plus rien après le dernier
    morceau du set, une fois arrivé en bas de sa dernière page. Sobre : une
    simple atténuation d'opacité (aucun texte, aucun son, aucun rebond), jamais
    de blocage — .tap.r reste cliquable (rester sur le dernier morceau pour un
-   rappel est un choix légitime). Classe posée sur #reader-content (stable),
-   pas sur .tap.r (recréé à chaque renderSong) — cf. updateEndOfSetAffordance.
+   rappel est un choix légitime). Classe posée sur #reader-content, dont .tap.r
+   est le voisin — cf. updateEndOfSetAffordance.
    Spécificité (id + 2 classes) : bat .tap{opacity:.3} du bloc hover:none. */
-#reader-content.set-end .tap.r { opacity: .1; }
-#reader-content.set-end .tap.r:hover,
-#reader-content.set-end .tap.r:active { opacity: .25 !important; }
+#reader-content.set-end ~ .tap.r { opacity: .1; }
+#reader-content.set-end ~ .tap.r.hot { opacity: .25 !important; }
 
 /* Popover diagramme d'accord (tap sur un accord dans le texte) */
 .chord-popup {
@@ -1014,12 +1034,12 @@ body.pupitre-follower #btn-pupitre { opacity: .45; }
 /* ---------- Le Conducteur : plan du morceau + doigtés ----------
    La moitié droite du Lecteur était vide en paysage. Réservé aux écrans larges :
    en dessous de 1100px, les paroles ont besoin de toute la place. */
-.reader-body { flex: 1; min-height: 0; display: flex; }
+.reader-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .reader-body > .content { min-width: 0; }
-.conductor, .opt-conductor { display: none; }
+.conductor, .opt.opt-conductor { display: none; }
 @media (min-width: 1100px) {
   #view-reader { --conductor-w: clamp(280px, 26vw, 360px); }
-  .opt-conductor { display: flex; }
+  .opt.opt-conductor { display: flex; }
   .with-conductor .conductor {
     display: flex; flex-direction: column; gap: 22px;
     flex: 0 0 var(--conductor-w); padding: 24px 22px 20px; overflow: hidden;
@@ -1031,6 +1051,9 @@ body.pupitre-follower #btn-pupitre { opacity: .45; }
   .with-conductor .livebar, .with-conductor .metro-pop { left: calc(50% - var(--conductor-w) / 2); }
   .with-conductor .livebar { max-width: calc(100vw - var(--conductor-w) - 24px); flex-wrap: wrap; justify-content: center; row-gap: 6px; }
   .with-conductor .content { padding-right: 40px; }
+  /* Les zones de page bordent la grille, pas la colonne du Conducteur. */
+  .with-conductor .tap { width: calc((100% - var(--conductor-w)) * .13); }
+  .with-conductor .tap.r { right: var(--conductor-w); }
   .conductor-chords { flex: 0 1 auto; }
   /* Les doigtés sont déjà dans la colonne : pas deux fois. */
   .with-conductor .chord-diagrams-bar, .with-conductor .opt-diagrams { display: none; }
@@ -1536,6 +1559,13 @@ body.pupitre-follower .conductor li button { pointer-events: none; }
 .row-move:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 5px; }
 .row-move:disabled { cursor: default; }
 .song-row:hover .row-move:disabled { opacity: .25; }
+/* Sans survol (tablette, téléphone), ces trois boutons restent visibles. Ce bloc
+   doit SUIVRE les règles de repos ci-dessus : placé avant, il était annulé, et la
+   croix restait invisible tout en retirant le morceau sous le doigt. */
+@media (hover: none) {
+  .row-x, .row-move { opacity: 1; }
+  .row-move:disabled { opacity: .25; }
+}
 .transpose-tag {
   font-size: 11px; color: var(--chord);
   background: var(--chord-tint); border: 1px solid var(--chord-line);
@@ -2265,7 +2295,7 @@ body.pupitre-follower .conductor li button { pointer-events: none; }
   .set-detail { padding: 28px 28px; }
 }
 
-/* Toolbar lecteur : éviter le débordement des outils sur écrans étroits */
+/* Tablette en portrait : la barre du lecteur et celle de la bibliothèque passent à la ligne */
 @media (max-width: 900px) {
   .toolbar { flex-wrap: wrap; row-gap: 8px; }
   .tools { flex-wrap: wrap; }
@@ -2273,10 +2303,15 @@ body.pupitre-follower .conductor li button { pointer-events: none; }
      de ligne au retour à la ligne — masqués plutôt que de risquer un trait
      orphelin. */
   .tools .divider { display: none; }
-  .content { padding: 28px 36px 110px; }
+  .content { --pad-top: 28px; padding: var(--pad-top) 36px 110px; }
   .content.two-col { padding: 28px 32px 100px; }
   /* Accompagnement batterie : ses boutons en plus dépassent la largeur portrait */
   .livebar { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
+  /* Tablette en portrait : la recherche passe sur sa propre ligne. À côté du titre
+     et du tri, il lui restait 60px : on ne voyait pas ce qu'on tapait. */
+  .topbar { flex-wrap: wrap; row-gap: 12px; }
+  .lib-search-wrap { max-width: none; margin-left: 0; order: 3; flex-basis: 100%; }
+  .sort-wrap { margin-left: auto; }
 }
 
 /* Mobile / tablette portrait étroite */
@@ -2306,9 +2341,8 @@ body.pupitre-follower .conductor li button { pointer-events: none; }
     transition: opacity .25s var(--ease);
   }
   body.drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
-  .topbar { padding: 12px 16px; flex-wrap: wrap; row-gap: 10px; }
-  .lib-search-wrap { max-width: none; margin-left: 0; order: 3; flex-basis: 100%; }
-  .content { padding: 20px 16px 110px; font-size: 18px; }
+  .topbar { padding: 12px 16px; row-gap: 10px; }
+  .content { --pad-top: 20px; padding: var(--pad-top) 16px 110px; font-size: 18px; }
   .tap { font-size: 26px; }
   .tap.l { padding-left: 3px; }
   .tap.r { padding-right: 3px; }
@@ -2415,7 +2449,9 @@ html.vt-page::view-transition-new(reader-sheet) {
    animation-timeline: scroll(nearest) quand supporté (zéro JS) ; repli
    --scroll-pct sinon (cf. bindAllEvents, app.js). */
 .reader-rail {
-  position: sticky; top: 0; z-index: 2; height: 3px; margin-bottom: var(--s-4);
+  /* top négatif : sticky se cale sous le padding de .content, donc en pleine page.
+     Le rail rayait un vers dès que le morceau défilait ; il se range au bord. */
+  position: sticky; top: calc(-1 * var(--pad-top)); z-index: 2; height: 3px; margin-bottom: var(--s-4);
   background: var(--bg-2); box-shadow: var(--sh-deboss);
   /* column-span:all — #reader-content passe en column-count:2 en mode 2col ;
      sans ça le rail (enfant direct, toujours "in-flow" même sticky) serait
@@ -2594,11 +2630,18 @@ html.vt-page::view-transition-new(reader-sheet) {
 body.concert-live #btn-edit-song,
 body.concert-live #btn-pupitre,
 body.concert-live #btn-twocol { display: none; }
+/* Exception : une liaison coupée doit se voir pendant le concert. Témoin posé sous la
+   barre, hors du flux : dans la barre, il décalait Transpose et Scroll sous le doigt. */
+body.concert-live #btn-pupitre.pupitre-offline {
+  display: inline-flex; pointer-events: none;
+  position: absolute; top: calc(100% + var(--s-2)); right: var(--s-3);
+  background: linear-gradient(var(--danger-tint), var(--danger-tint)), var(--bg-1);
+}
 
 /* L'indice de page devient perceptible en faible lumière : .3 était sous le
    seuil sur une tablette posée sur un pied, à un mètre. Pas de contour : la
    zone couvre 13% de la largeur, son bord traversait les paroles. */
-body.concert-live .tap { opacity: .45; }
+body.concert-live .reader-body > .content ~ .tap { opacity: .45; }
 
 body.concert-live .toolbar::after {
   background: linear-gradient(90deg, transparent, var(--border-strong-concert), transparent);
@@ -3142,9 +3185,24 @@ body:not(.concert-live) .picker-item.taken {
    ============================================================ */
 @media print {
   body::before, body::after,
-  .toolbar, .livebar, .tap, .panel, .page-nav, .conductor,
-  .metro-pop, .chord-diagrams-bar, .alpha, .follower-banner,
+  .toolbar .btn, .tools, .livebar, .tap, .panel, .page-nav, .conductor,
+  .metro-pop, .chord-diagrams-bar, .chord-popup, .alpha, .follower-banner, .toast,
+  .dialog, .dialog::backdrop,
+  .reader-rail, .topbar, .detail-head .btn, .play-btn, .add-row, .drag, .row-move, .row-x,
   .sidebar, .set-sidebar { display: none !important; }
+  /* La feuille porte son titre et sa tonalité, en noir. */
+  .toolbar { background: none !important; border: 0 !important; padding: 0 0 12pt !important; }
+  .toolbar::after { display: none !important; }
+  .title, .lyric, .detail-head h1, .set-meta, .num, .song-info .t, .song-info .a {
+    color: #000 !important; text-shadow: none !important;
+  }
+  .title { overflow: visible !important; white-space: normal !important; }
+  .key-badge, .transpose-tag {
+    background: none !important; color: #000 !important;
+    border-color: #000 !important; box-shadow: none !important;
+  }
+  .song-row { background: none !important; border-color: #999 !important; box-shadow: none !important; break-inside: avoid; }
+  .song-row::before, .song-row::after { display: none !important; }
   html, body, .view, .content, .set-detail {
     background: #fff !important; color: #000 !important;
   }
@@ -3163,8 +3221,10 @@ body:not(.concert-live) .picker-item.taken {
   }
   .view { height: auto !important; min-height: 0 !important; overflow: visible !important; }
   .reader-body { display: block !important; }
-  #view-library, #view-setlist { display: block !important; }
-  .content { padding: 0 !important; }
+  /* :not([hidden]) — sans lui, la règle ressortait la bibliothèque entière avant
+     chaque morceau imprimé. */
+  #view-library:not([hidden]), #view-setlist:not([hidden]) { display: block !important; }
+  .content { padding: 0 !important; font-size: 12pt !important; }
 }
 
 /* ============================================================

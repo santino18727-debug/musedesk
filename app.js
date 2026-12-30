@@ -1,21 +1,21 @@
 // app.js — Orchestration complète de MuseDesk
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
-import * as db from './db.js?v=42';
-import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=42';
-import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=42';
-import { LocalFolderProvider } from './fsprovider.js?v=42';
-import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=42';
-import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=42';
-import * as live from './live.js?v=42';
-import { findChord, barreSpan } from './chords.js?v=42';
+import * as db from './db.js?v=43';
+import { renderSongHTML, detectKey, transposeChord, parseSong, isChord, foldText } from './parser.js?v=43';
+import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=43';
+import { LocalFolderProvider } from './fsprovider.js?v=43';
+import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=43';
+import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=43';
+import * as live from './live.js?v=43';
+import { findChord, barreSpan } from './chords.js?v=43';
 import { DRUM_STYLES, normalizeDrums, normalizeBpm, bpmFromTaps, generateBar, pickSample, beatsPerBar, KIT_SAMPLES,
-  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=42';
-import { createDrumPlayer } from './drumplayer.js?v=42';
-import { parseMidi, buildDrumTrack } from './midi.js?v=42';
-import { findMidi } from './midisearch.js?v=42';
-import { fetchSongBpm } from './getsongbpm.js?v=42';
-import { fetchReccoBpm } from './reccobeats.js?v=42';
+  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=43';
+import { createDrumPlayer } from './drumplayer.js?v=43';
+import { parseMidi, buildDrumTrack } from './midi.js?v=43';
+import { findMidi } from './midisearch.js?v=43';
+import { fetchSongBpm } from './getsongbpm.js?v=43';
+import { fetchReccoBpm } from './reccobeats.js?v=43';
 
 // ============================================================
 // ÉTAT APPLICATIF
@@ -69,6 +69,7 @@ const pupitre = {
   joinUrl: null,          // P2 : lien de session mémorisé tant que le leader diffuse
                           //      (réaffiché à la réouverture SANS recréer de session)
   soloShare: false,       // P3 : true si on partage un morceau seul (hors setlist)
+  refused: false,         // le relais a fermé la session pour de bon : lien mort
   _scrollTimer: null,     // throttle scroll leader
   applyingRemote: false,  // true pendant l'application d'un state distant (anti-boucle)
 };
@@ -327,6 +328,8 @@ async function maybeStartFollower() {
         pupitre.memSetlist = setlist;
         pupitre.memSongs = songs || {};
         state.currentSetlistId = setlist ? setlist.id : null;
+        // Le leader renvoie son snapshot en revenant : le suivi a repris.
+        if (document.querySelector('#follower-banner.leader-gone')) showFollowerBanner('live');
       },
       onState: (s) => { applyRemoteState(s); },
       onLeaderGone: () => showFollowerBanner('leader-gone'),
@@ -372,18 +375,47 @@ function updatePupitreStatus(st, code) {
   const statusEl = $('#pupitre-status');
   if (statusEl) {
     if (st === 'live')        { statusEl.textContent = '🟢 Session active';    statusEl.className = 'drive-status status-on'; }
-    else if (st === 'offline'){ statusEl.textContent = '⚠️ Relais injoignable'; statusEl.className = 'drive-status status-off'; }
+    else if (st === 'offline'){
+      const what = pupitre.joinUrl ? 'Liaison coupée' : 'Relais injoignable';
+      statusEl.textContent = `⚠️ ${what}${pupitre.active ? ' — nouvel essai en cours…' : ''}`;
+      statusEl.className = 'drive-status status-off';
+    }
     else if (st === 'error')  { statusEl.textContent = '⚠️ ' + translateLiveError(code); statusEl.className = 'drive-status status-off'; }
     else                      { statusEl.textContent = 'Connexion…';           statusEl.className = 'drive-status status-off'; }
   }
   pupitre._lastStatus = st;
+  if (st === 'error' && pupitre.joinUrl && isRefusal(code)) {
+    pupitre.refused = true;
+    showPupitreLink();
+  }
+  showPupitrePeers();
   updateBtnPupitreIndicator();
+  // De retour après une coupure : les pupitres n'ont reçu que la setlist, pas les
+  // changements faits entre-temps. On leur redonne la position courante.
+  if (st === 'live' && pupitre.joinUrl && pupitre.role === 'leader') pushLiveStateNow();
+}
+// Refus définitif du relais (live.js ne se reconnecte pas), par opposition aux
+// erreurs passagères d'une reconnexion.
+const isRefusal = (code) => code === 'payload-too-large' || String(code).startsWith('ws-policy-');
+// La diffusion est-elle interrompue ? Le compteur et le bouton ne doivent alors
+// plus annoncer des pupitres « connectés » : ils ne reçoivent plus rien.
+function isPupitreCut() {
+  return pupitre._lastStatus === 'offline' || pupitre._lastStatus === 'error';
+}
+function showPupitrePeers() {
+  const el = $('#pupitre-peers');
+  if (!el) return;
+  const n = pupitre.peers;
+  // Avant la première connexion, il n'y a personne à compter.
+  el.hidden = !pupitre.joinUrl;
+  el.textContent = isPupitreCut()
+    ? 'Les pupitres ne reçoivent plus tes changements.'
+    : `${n} pupitre${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}`;
 }
 function updatePupitrePeers(n) {
   const prev = pupitre.peers;
   pupitre.peers = n;
-  const peersEl = $('#pupitre-peers');
-  if (peersEl) peersEl.textContent = `${n} pupitre${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}`;
+  showPupitrePeers();
   updateBtnPupitreIndicator();
   // Vérifié en E2E contre le vrai relais : celui-ci rejoue le SNAPSHOT au
   // retardataire mais PAS le dernier state → il resterait bloqué à la position
@@ -396,9 +428,13 @@ function updateBtnPupitreIndicator() {
   const bp = $('#btn-pupitre');
   if (!bp) return;
   const leaderLive = pupitre.active && pupitre.role === 'leader' && !!pupitre.joinUrl;
-  bp.classList.toggle('active', leaderLive);
-  bp.classList.toggle('pupitre-offline', leaderLive && pupitre._lastStatus === 'offline');
-  if (leaderLive) {
+  const cut = leaderLive && isPupitreCut();
+  bp.classList.toggle('active', leaderLive && !cut);
+  bp.classList.toggle('pupitre-offline', cut);
+  if (cut) {
+    bp.textContent = '⚠ Liaison coupée';
+    bp.setAttribute('aria-label', 'Session Pupitre interrompue : les pupitres ne reçoivent plus tes changements. Ouvrir le panneau.');
+  } else if (leaderLive) {
     const n = pupitre.peers;
     bp.textContent = `📡 En direct${n > 0 ? ` · ${n}` : ''}`;
     bp.setAttribute('aria-label', `Session Pupitre active — ${n} pupitre${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}. Ouvrir le panneau.`);
@@ -413,9 +449,12 @@ function updateBtnPupitreIndicator() {
 // ne casse plus les followers déjà connectés (F2).
 async function ensurePupitreSession() {
   if (!live.isRelayConfigured()) return false;
-  if (pupitre.active && pupitre.role === 'leader' && pupitre.joinUrl) return true; // déjà en cours
+  if (pupitre.active && pupitre.role === 'leader' && pupitre.joinUrl && !pupitre.refused) return true; // déjà en cours
   pupitre.active = true;
   pupitre.role = 'leader';
+  pupitre.joinUrl = null;
+  pupitre.refused = false;
+  pupitre.peers = 0;
   updatePupitreStatus('connecting');
   try {
     const { joinUrl } = await live.createSession({
@@ -431,8 +470,13 @@ async function ensurePupitreSession() {
     return true;
   } catch (err) {
     console.warn('[pupitre] createSession failed:', err);
+    // Sans fermeture, live.js continuerait d'essayer et ouvrirait une session dont
+    // l'application ne saurait rien.
+    live.close();
     pupitre.active = false; pupitre.role = null; pupitre.joinUrl = null;
-    updatePupitreStatus('offline');
+    // Le relais a répondu par un refus : son motif, déjà affiché, reste à l'écran.
+    if (pupitre._lastStatus !== 'error') updatePupitreStatus('offline');
+    else updateBtnPupitreIndicator();
     return false;
   }
 }
@@ -442,13 +486,29 @@ async function ensurePupitreSession() {
 async function openPupitreDialog() {
   const dlg = $('#pupitre-dialog');
   if (dlg && !dlg.open) dlg.showModal();
-  const ok = await ensurePupitreSession();
-  if (ok && pupitre.joinUrl) {
-    const urlInput = $('#pupitre-url');
-    if (urlInput) urlInput.value = pupitre.joinUrl;
-    renderPupitreQR(pupitre.joinUrl);
-  }
+  showPupitreLink();
+  await ensurePupitreSession();
+  showPupitreLink();
   updatePupitreSoloNote();
+}
+
+// Le code, le lien et sa copie n'existent qu'une fois la session établie : avant,
+// un champ vide et un bouton sans effet laissaient croire à une panne.
+function showPupitreLink() {
+  const url = pupitre.refused ? '' : pupitre.joinUrl || '';
+  const urlInput = $('#pupitre-url');
+  const copy = $('#pupitre-copy');
+  if (copy) {
+    copy.disabled = !url;
+    // « ✓ Copié » ne vaut que pour le lien qui vient de l'être.
+    if (urlInput && urlInput.value !== url) copy.textContent = '📋 Copier le lien';
+  }
+  if (urlInput) urlInput.value = url;
+  const row = document.querySelector('.pupitre-link-row');
+  if (row) row.hidden = !url;
+  if (url) renderPupitreQR(url);
+  else if ($('#pupitre-qr')) $('#pupitre-qr').innerHTML = '';
+  showPupitrePeers();
 }
 
 // P3 — note non bloquante quand on diffuse un morceau seul (hors setlist).
@@ -479,6 +539,7 @@ function endPupitreSession() {
   pupitre.joinUrl = null;
   pupitre.peers = 0;
   pupitre.soloShare = false;
+  pupitre.refused = false;
   pupitre._lastStatus = null;
   updateBtnPupitreIndicator();
 }
@@ -758,12 +819,12 @@ function getFilteredSongs() {
   // (le placeholder/aria-label du champ promettent « un titre, un artiste, un
   // accord » — chordsOf() est mémoïsé par contenu, donc pas de re-parse à
   // chaque frappe). « F#m » retrouve tout morceau qui contient cet accord.
-  const q = state.searchQuery.toLowerCase();
+  const q = foldText(state.searchQuery).trim();
   if (q) {
     list = list.filter((s) =>
-      s.title.toLowerCase().includes(q) ||
-      (s.artist || '').toLowerCase().includes(q) ||
-      (s.tags || []).some((t) => t.toLowerCase().includes(q)) ||
+      foldText(s.title).includes(q) ||
+      foldText(s.artist).includes(q) ||
+      (s.tags || []).some((t) => foldText(t).includes(q)) ||
       chordsOf(s.content).some((c) => c.includes(q))
     );
   }
@@ -1283,15 +1344,12 @@ async function applyRemoteState(s) {
 
 function renderSong() {
   const content = $('#reader-content');
-  // Conserver les zones de tap
-  const tapL = '<div class="tap l" aria-hidden="true" title="Page précédente (←)">‹</div>';
-  const tapR = '<div class="tap r" aria-hidden="true" title="Page suivante (→)">›</div>';
   // Item 5 (Éclat B) : rail de progression scroll-driven. Renfort VISUEL
   // redondant avec le scroll réel — aria-hidden, jamais role=progressbar (ça
   // inonderait le lecteur d'écran à chaque frame). Natif via animation-timeline
   // si supporté (CSS pur, zéro JS) ; repli --scroll-pct sinon (cf. bindAllEvents).
   const rail = '<div class="reader-rail" aria-hidden="true"><div class="reader-rail-fill"></div></div>';
-  content.innerHTML = rail + tapL + tapR + renderSongHTML(state.current.content, { semitones: effSemitones() });
+  content.innerHTML = rail + renderSongHTML(state.current.content, { semitones: effSemitones() });
 
   // Mode 2 colonnes
   content.classList.toggle('two-col', state.twoCol);
@@ -1790,9 +1848,7 @@ function isAtLastSongOfSet() {
 // « suivant » une fois qu'il n'y a plus rien après : dernier morceau du set ET
 // arrivé en bas de sa dernière page. Le badge #reader-setpos (déjà « n/N »)
 // et la zone .tap.r sont les deux affordances concernées — cf. spec. La classe
-// est posée sur #reader-content (stable, cf. renderSong) plutôt que sur .tap.r
-// lui-même : ce dernier est recréé à chaque renderSong(), une classe posée
-// dessus serait perdue au prochain rendu.
+// est posée sur #reader-content, dont .tap.r est le voisin (cf. styles.css).
 function updateEndOfSetAffordance() {
   const atEnd = isAtLastSongOfSet() && isAtContentEnd();
   $('#reader-content')?.classList.toggle('set-end', atEnd);
@@ -2358,7 +2414,7 @@ function openPickerDialog(sl) {
     listEl.innerHTML = '';
     const filtered = state.songs.filter((s) =>
       !sl.songIds.includes(s.id) &&
-      (s.title.toLowerCase().includes(q) || (s.artist || '').toLowerCase().includes(q))
+      (foldText(s.title).includes(q) || foldText(s.artist).includes(q))
     );
     if (!filtered.length) {
       listEl.innerHTML = '<p style="padding:14px;color:var(--text-3);">Aucun morceau ne répond à cette recherche.</p>';
@@ -2415,7 +2471,7 @@ function openPickerDialog(sl) {
         // (déjà filtré par sl.songIds), on peut en enchaîner d'autres sans rouvrir.
         // Ce re-rendu réécrit listEl.innerHTML : le décaler du temps du départ
         // est ce qui laisse le nœud animé exister assez longtemps pour être vu.
-        const refresh = () => renderPicker(searchEl.value.toLowerCase());
+        const refresh = () => renderPicker(foldText(searchEl.value).trim());
         if (instant) { refresh(); return; }
         setTimeout(() => {
           // Si la liste a déjà été re-rendue entre-temps (recherche modifiée,
@@ -2432,7 +2488,7 @@ function openPickerDialog(sl) {
   renderPicker();
   // F8 — assignation (pas addEventListener) : évite l'accumulation de listeners
   // à chaque réouverture du dialogue.
-  searchEl.oninput = (e) => renderPicker(e.target.value.toLowerCase());
+  searchEl.oninput = (e) => renderPicker(foldText(e.target.value).trim());
   dialog.showModal();
 }
 
@@ -3625,10 +3681,51 @@ function bindAllEvents() {
   //  délègue ici plutôt que de re-binder à chaque rendu.)
   const readerContent = $('#reader-content');
 
+  // Bords de l'écran = page précédente / suivante. Les chevrons (.tap) sont posés
+  // PAR-DESSUS la grille sans capter le doigt : ils restent en place quand le texte
+  // défile, et un glissement parti du bord continue de faire défiler. C'est donc la
+  // position du clic qui compte, mesurée sur les chevrons eux-mêmes.
+  const taps = ['l', 'r'].map((side) => document.querySelector(`.reader-body > .tap.${side}`));
+  const tapAt = (x, y) => (isFollower() ? null : taps.find((tap) => {
+    const r = tap.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }) || null);
+  // Au bord, seul un appui SUR les lettres de l'accord ouvre son diagramme : le bloc
+  // .chord s'étend sur toute la syllabe, il volerait les appuis de changement de page.
+  const isOnChordText = (chordEl, x, y) => {
+    const range = document.createRange();
+    range.selectNodeContents(chordEl);
+    const r = range.getBoundingClientRect();
+    return x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 4 && y <= r.bottom + 4;
+  };
+  const lightTap = (e) => {
+    const tap = e ? tapAt(e.clientX, e.clientY) : null;
+    taps.forEach((t) => t.classList.toggle('hot', t === tap));
+    readerContent.classList.toggle('on-tap', !!tap);
+  };
+  readerContent.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') lightTap(e); }, { passive: true });
+  // À la souris, relâcher une sélection de texte au bord n'est pas un appui.
+  let mousePress = null;
+  readerContent.addEventListener('pointerdown', (e) => {
+    mousePress = e.pointerType === 'mouse' ? { x: e.clientX, y: e.clientY } : null;
+    lightTap(e);
+  }, { passive: true });
+  readerContent.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') lightTap(null); }, { passive: true });
+  readerContent.addEventListener('pointercancel', () => lightTap(null), { passive: true });
+  readerContent.addEventListener('pointerleave', () => lightTap(null), { passive: true });
+
   readerContent.addEventListener('click', (e) => {
-    if (e.target.closest('.tap.l')) { if (state.concertMode) concertPrev(); else prevPage(); return; }
-    if (e.target.closest('.tap.r')) { if (state.concertMode) concertNext(); else nextPage(); return; }
+    if (mousePress && Math.hypot(e.clientX - mousePress.x, e.clientY - mousePress.y) > 10) return;
     const chordEl = e.target.closest('.chord');
+    const tap = tapAt(e.clientX, e.clientY);
+    if (tap && !(chordEl && chordEl.textContent.trim() && isOnChordText(chordEl, e.clientX, e.clientY))) {
+      hideChordPopup();
+      const forward = tap.classList.contains('r');
+      if (state.concertMode) { if (forward) concertNext(); else concertPrev(); }
+      else if (forward) nextPage();
+      else prevPage();
+      return;
+    }
     if (chordEl && chordEl.textContent.trim()) {
       // Tap sur un accord → diagramme flottant (toggle).
       if (_chordPopupEl && _chordPopupEl.dataset.for === chordEl.textContent) {
@@ -3992,14 +4089,15 @@ function bindAllEvents() {
       if (!data || typeof data !== 'object' || (!Array.isArray(data.songs) && !Array.isArray(data.setlists))) {
         throw new Error('structure inattendue');
       }
-      const nSongs = Array.isArray(data.songs) ? data.songs.length : 0;
-      const nSets  = Array.isArray(data.setlists) ? data.setlists.length : 0;
-      if (nSongs) await db.importAll(data.songs);
-      if (nSets)  await db.importSetlists(data.setlists);
+      const { songs, setlists, skipped } = await db.restoreBackup(data);
       state.songs    = await db.getAllSongs();
       state.setlists = await db.getAllSetlists();
       renderLibrary({ animate: false });
-      status.textContent = `Restauré : ${nSongs} morceau${nSongs > 1 ? 'x' : ''}, ${nSets} setlist${nSets > 1 ? 's' : ''}.`;
+      scheduleAutoSync();
+      const nSongs = songs.written, nSets = setlists.written, kept = songs.kept + setlists.kept;
+      status.textContent = `Restauré : ${nSongs} morceau${nSongs > 1 ? 'x' : ''}, ${nSets} setlist${nSets > 1 ? 's' : ''}.`
+        + (kept > 1 ? ` ${kept} éléments déjà à jour, gardés tels quels.` : kept ? ' 1 élément déjà à jour, gardé tel quel.' : '')
+        + (skipped > 1 ? ` ${skipped} éléments illisibles, ignorés.` : skipped ? ' 1 élément illisible, ignoré.' : '');
       status.classList.remove('error');
     } catch (err) {
       console.error('Restauration impossible:', err);

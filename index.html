@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <title>MuseDesk</title>
-  <link rel="stylesheet" href="./styles.css?v=42" />
+  <link rel="stylesheet" href="./styles.css?v=43" />
   <!-- Audit A11y — le voile d'ouverture (#boot-veil, z-index 95, background
        OPAQUE) n'est retiré du DOM que par playBootSequence(). Sans scripts il
        reste en place et recouvre INTÉGRALEMENT le <noscript> du body, qui est
@@ -302,10 +302,12 @@
          pragmatique (pas de champ lang par morceau) suffisante ici. -->
     <div class="reader-body">
       <div id="reader-content" class="content" role="region" aria-label="Grille" lang="en">
-        <div class="tap l" title="Page précédente (←)">‹</div>
-        <div class="tap r" title="Page suivante (→)">›</div>
         <!-- Rendu HTML par parser.js -->
       </div>
+      <!-- Chevrons de page : voisins de la grille et non dedans, sinon ils défilent
+           avec le texte. Purement visuels, le clic est lu par #reader-content. -->
+      <div class="tap l" aria-hidden="true">‹</div>
+      <div class="tap r" aria-hidden="true">›</div>
       <!-- « Le Conducteur » : plan du morceau + doigtés, rempli par renderConductor().
            Affiché seulement sur écran large, une colonne (cf. styles.css). -->
       <aside id="conductor" class="conductor" aria-label="Plan du morceau et accords">
@@ -632,7 +634,7 @@
         </div>
       </div>
       <input type="file" id="settings-import-input" accept="application/json,.json" hidden />
-      <small class="hint">La restauration ajoute le contenu du fichier à ta bibliothèque sans rien supprimer : en cas de doublon, la version la plus récente gagne.</small>
+      <small class="hint">La restauration ajoute le contenu du fichier à ta bibliothèque sans rien supprimer : en cas de doublon, la version la plus récente gagne. Un morceau que tu as supprimé depuis la copie revient.</small>
     </div>
     <div class="settings-section">
       <div class="settings-label">À propos</div>
@@ -732,6 +734,6 @@
   <!-- Lib QR (kazuhikoarase/qrcode-generator, MIT) — script CLASSIQUE volontairement
        (pas module) : expose le global `qrcode` attendu par renderPupitreQR. Charger AVANT app.js. -->
   <script src="./vendor/qrcode.min.js"></script>
-  <script type="module" src="./app.js?v=42"></script>
+  <script type="module" src="./app.js?v=43"></script>
 </body>
 </html>

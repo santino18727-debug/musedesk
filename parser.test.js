@@ -6,6 +6,7 @@ import {
   transposeChord,
   detectKey,
   renderSongHTML,
+  foldText,
 } from './parser.js';
 
 describe('parser.js tests', () => {
@@ -292,6 +293,23 @@ Speaking [C]words of wisdom, [G]let it [F]be [C]
       const html = renderSongHTML(raw);
       assert.ok(html.includes('&quot;double&quot;'));
       assert.ok(html.includes('&#39;single&#39;'));
+    });
+  });
+
+  describe('foldText()', () => {
+    test('ignore les accents, la casse et les ligatures', () => {
+      assert.strictEqual(foldText('La Bohème'), 'la boheme');
+      assert.strictEqual(foldText('FRANÇAIS'), 'francais');
+      assert.strictEqual(foldText('Cœur de pirate'), 'coeur de pirate');
+    });
+
+    test('rapproche les deux apostrophes', () => {
+      assert.strictEqual(foldText('L’Aventurier'), foldText("l'aventurier"));
+    });
+
+    test('laisse les accords intacts et accepte une valeur absente', () => {
+      assert.strictEqual(foldText('F#m7'), 'f#m7');
+      assert.strictEqual(foldText(undefined), '');
     });
   });
 });
