@@ -269,16 +269,15 @@ export class GoogleDriveProvider extends SyncProvider {
 
     const res = await this._request(`${DRIVE_LIST}/${fileId}?alt=media`);
     const text = await res.text();
-    try {
-      const data = JSON.parse(text);
-      return {
-        songs:    Array.isArray(data.songs)    ? data.songs    : [],
-        setlists: Array.isArray(data.setlists) ? data.setlists : [],
-      };
-    } catch (_) {
-      console.warn('MuseDesk Sync : fichier Drive illisible, ignoré');
-      return { songs: [], setlists: [] };
+    if (!text.trim()) return { songs: [], setlists: [] }; // création interrompue : rien à perdre
+    let data = null;
+    try { data = JSON.parse(text); } catch (_) { /* dit juste dessous */ }
+    // Copie abîmée : la croire vide la ferait écraser par ce seul appareil, et ce que les
+    // autres y avaient mis serait perdu.
+    if (!Array.isArray(data?.songs)) {
+      throw new Error(`la copie sur Google Drive est abîmée. Restaure une version précédente de « ${DRIVE_FILE_NAME} » dans Drive.`);
     }
+    return { songs: data.songs, setlists: Array.isArray(data.setlists) ? data.setlists : [] };
   }
 
   // --- Écrit (crée ou met à jour) le fichier library ---

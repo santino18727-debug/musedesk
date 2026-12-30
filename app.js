@@ -448,11 +448,13 @@ function showPupitreState() {
   // Une petite case par pupitre, allumée ; la suivante attend, en pointillés.
   const n = pupitre.joinUrl ? pupitre.peers : 0;
   const box = $('#pupitre-stands');
-  const before = Number(box.dataset.lit || 0);
-  const lit = n > STANDS_MAX ? STANDS_MAX - 1 : n;
-  box.innerHTML = Array.from({ length: lit }, (_, i) => `<span class="stand on${i >= before ? ' in' : ''}">${picto('stand')}</span>`).join('')
-    + (n > STANDS_MAX ? `<span class="stand on">+${n - lit}</span>` : n < STANDS_MAX ? `<span class="stand">${picto('stand')}</span>` : '');
-  box.dataset.lit = lit;
+  const before = Number(box.dataset.peers ?? -1);
+  if (n !== before) { // redessinées à compte égal, elles couperaient l'entrée de la nouvelle
+    const lit = n > STANDS_MAX ? STANDS_MAX - 1 : n;
+    box.innerHTML = Array.from({ length: lit }, (_, i) => `<span class="stand on${i >= before ? ' in' : ''}">${picto('stand')}</span>`).join('')
+      + (n > STANDS_MAX ? `<span class="stand on">+${n - lit}</span>` : n < STANDS_MAX ? `<span class="stand">${picto('stand')}</span>` : '');
+    box.dataset.peers = n;
+  }
   box.classList.toggle('cut', cut);
   // Chaque bouton n'est là que s'il peut servir. Celui qui s'efface rend son foyer.
   const gone = {
@@ -782,6 +784,7 @@ function showView(name, apply) {
   try {
     const vt = document.startViewTransition(run);
     const cleanup = () => document.documentElement.classList.remove('vt-close');
+    vt.ready.catch(() => {}); // passée au profit de la suivante : la vue, elle, a bien changé
     vt.finished.then(cleanup, cleanup);
   } catch {
     // Repli défensif : une transition déjà en vol (rare, ex. double-clic très
@@ -1360,7 +1363,7 @@ function pushLiveStateNow() {
 // Le morceau à l'écran a-t-il quitté ce que les pupitres ont reçu ? Pris hors de la setlist,
 // retouché depuis, dans un autre concert, ou dans un programme remanié : sans nouvel envoi,
 // ils restaient sur l'ancien, et « Ensuite » annonçait le mauvais morceau ou le mauvais capo.
-const songChanged = (sent) => sent?.content !== state.current.content || sent?.title !== state.current.title;
+const songChanged = (sent) => ['content', 'title', 'artist'].some((field) => sent?.[field] !== state.current[field]);
 function needsSnapshot() {
   const { shared } = pupitre;
   if (!state.current) return false;
@@ -1598,8 +1601,9 @@ function closeReader(opts = {}) {
     $('#reader-content').classList.remove('two-col', 'no-chords', 'set-end');
     $('#btn-twocol').classList.remove('active');
     $('#btn-twocol').setAttribute('aria-pressed', 'false');
-    // Le morceau qu'on referme est le dernier ouvert : une liste rangée par date bouge.
-    showView('library', () => { if (!letterField()) renderLibrary({ animate: false }); });
+    // Le morceau qu'on referme est le dernier ouvert, et une copie a pu en apporter d'autres
+    // pendant la lecture. Une liste restée la même n'est pas réécrite (renderGrid).
+    showView('library', () => renderLibrary({ animate: false }));
     opts.afterView?.();
   };
 
@@ -2033,6 +2037,7 @@ function withPageTurn(dir, updateFn) {
     pageTurnInFlight = false;
     return Promise.resolve(updateFn());
   }
+  vt.ready.catch(() => {}); // même raison que dans showView
   const cleanup = () => {
     document.documentElement.classList.remove('vt-page');
     el.style.viewTransitionName = '';
@@ -3353,7 +3358,13 @@ async function runDrumProcedure({ file = null } = {}) {
   const saveBpm = async (bpm) => {
     if (open()) { $('#edit-bpm').value = bpm; return; }
     const song = await db.getSong(songId);
-    if (song) { song.bpm = bpm; await db.updateSong(song); rememberBpm(songId, bpm); scheduleAutoSync(); }
+    if (!song) return;
+    song.bpm = bpm;
+    await db.updateSong(song);
+    rememberBpm(songId, bpm);
+    // Dialogue refermé sur le Lecteur : le métronome suit, comme après un enregistrement.
+    if (state.current?.id === songId) { state.current.bpm = bpm; setMetroBPM(bpm); }
+    scheduleAutoSync();
   };
   const typedBpm = async () => open() ? normalizeBpm($('#edit-bpm').value) : normalizeBpm((await db.getSong(songId))?.bpm);
   try {
@@ -3445,7 +3456,10 @@ async function saveEdit(e) {
   if (!title || !content.trim()) return;
 
   const song = await db.getSong(state.editingSongId);
-  if (!song) return;
+  if (!song) { // supprimé sur un autre appareil pendant l'édition
+    showToast('Ce morceau a été supprimé sur un autre appareil. Ta saisie est conservée ici : copie-la avant de fermer.', null, null, 12000, 'toast-danger');
+    return;
+  }
 
   song.title   = title;
   song.artist  = artist;
@@ -4690,7 +4704,16 @@ function showToast(message, actionLabel, onAction, ms = 10000, variant = '') {
     btn.addEventListener('click', () => { hideToast(); onAction(); });
     el.appendChild(btn);
   }
-  document.body.appendChild(el);
+  // Sous une fenêtre ouverte, un message posé sur la page est voilé et ne se clique pas. Il se
+  // pose donc dans la fenêtre (popover : elle le rognerait), et revient sur la page si elle se
+  // ferme avant lui.
+  const dlg = [...document.querySelectorAll('dialog[open]:not(.closing)')].at(-1);
+  (dlg || document.body).append(el);
+  if (dlg) {
+    el.popover = 'manual';
+    el.showPopover?.();
+    dlg.addEventListener('close', () => { if (el === _toastEl) document.body.append(el); }, { once: true });
+  }
   _toastEl = el;
   // Issue 4 (WCAG 2.2.1) — délai à 10 s + pause au survol/focus pour laisser le
   // temps d'atteindre « Annuler » au clavier ou en contexte scène/stress.
