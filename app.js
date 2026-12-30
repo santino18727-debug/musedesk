@@ -2765,9 +2765,9 @@ async function handlePdfPick(e) {
     setDialogStatus('#imp-pdf-status', 'Texte repris du PDF. Relis la page avant d\'enregistrer.', 'ok');
   } catch (err) {
     setDialogStatus('#imp-pdf-status', err.message, 'error');
+    // Téléphone couché : la réponse tombait sous le bord de la fenêtre.
+    $('#imp-pdf-status').scrollIntoView({ block: 'nearest' });
   }
-  // Téléphone couché : la réponse tombe sous le bord de la fenêtre.
-  $('#imp-pdf-status').scrollIntoView({ block: 'nearest' });
 }
 
 async function saveImport(e) {
@@ -3691,7 +3691,7 @@ function syncErrorText(err) {
   if (err?.name === 'NotAllowedError') return "l'accès au fichier a été refusé.";
   if (err?.name === 'QuotaExceededError') return "il n'y a plus assez de place pour l'enregistrer.";
   if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) return "le réseau n'a pas répondu.";
-  if (err instanceof DOMException || !err?.message) return "le fichier n'a pas pu être lu ou écrit.";
+  if (err instanceof DOMException || !err?.message) return 'le fichier est occupé ou illisible.';
   return err.message;
 }
 function markSyncError(err) {
@@ -3795,6 +3795,7 @@ async function updateSettingsUI() {
     setState('#settings-fs-status', ...(linked ? health : asleep ? ['Autorisation à renouveler'] : ['Pas encore réglée']));
     // Fichier déplacé ou supprimé : on peut en choisir un autre sans tout arrêter.
     $('#settings-fs-link').hidden      = asleep || (linked && !_syncHealth.lastError);
+    $('#settings-fs-open').hidden      = $('#settings-fs-link').hidden;
     $('#settings-fs-reconnect').hidden = !asleep;
     $('#settings-fs-unlink').hidden    = !linked && !asleep;
   }
@@ -3840,7 +3841,13 @@ function bindAllEvents() {
     clearTimeout(_composing);
     _composing = setTimeout(() => { composePreview({ typing: true }); _composing = 0; }, 60);
   });
-  $('#imp-content').addEventListener('scroll', followSheet, { passive: true });
+  // Une ligne longue fait aussi défiler la grille de côté : la page n'a pas à bouger.
+  let sheetTop = 0;
+  $('#imp-content').addEventListener('scroll', (e) => {
+    if (e.target.scrollTop === sheetTop) return;
+    sheetTop = e.target.scrollTop;
+    followSheet();
+  }, { passive: true });
 
   $('#lib-search').addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
@@ -4249,14 +4256,14 @@ function bindAllEvents() {
   $('#about-close').addEventListener('click', () => closeDialog($('#about-dialog')));
 
   // ---- Fichier local (File System Access) ----
-  $('#settings-fs-link')?.addEventListener('click', async () => {
+  const linkFile = async (existing) => {
     let provider = getProvider();
     if (!(provider instanceof LocalFolderProvider)) {
       provider = new LocalFolderProvider();
       initSync(provider);
     }
     try {
-      await provider.signIn();        // showSaveFilePicker (geste utilisateur)
+      await provider.signIn({ existing }); // sélecteur du navigateur (geste utilisateur)
       await autoSyncNow();
       startPeriodicSync();
       updateSettingsUI();
@@ -4265,7 +4272,9 @@ function bindAllEvents() {
       // C10 : statut inline plutôt qu'alert() natif (esthétique + non bloquant)
       if (err && err.name !== 'AbortError') showSettingsError(`Ce fichier n'a pas pu être choisi : ${syncErrorText(err)}`);
     }
-  });
+  };
+  $('#settings-fs-link').addEventListener('click', () => linkFile(false));
+  $('#settings-fs-open').addEventListener('click', () => linkFile(true));
 
   $('#settings-fs-reconnect')?.addEventListener('click', async () => {
     const provider = getProvider();

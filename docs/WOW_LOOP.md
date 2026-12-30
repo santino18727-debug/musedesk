@@ -405,7 +405,9 @@ teintes ont quitté app.js pour styles.css (`[data-fifth]`).
 - **Restaurer sur un appareil neuf** : les exemples du premier lancement, s'ils sont intacts et seuls,
   s'effacent devant la copie. Ils venaient en double (`hasOnlyDemos`).
 - **Copie automatique** : elle se compare au fichier qu'elle vient de lire, plus à son dernier envoi. Un
-  fichier choisi après une panne restait vide sous un « À jour » (`sameCopy`).
+  fichier choisi après une panne restait vide sous un « À jour » (`sameCopy`). « Reprendre un
+  fichier » s'ajoute à « Créer un fichier » : le sélecteur de création du navigateur vide un fichier
+  existant dès qu'on le désigne, un second ordinateur effaçait donc la copie du premier.
 
 **Retiré** : les consignes de développeur (« colle ton Client ID dans config.js »), les émojis des
 statuts, les boîtes imbriquées des Réglages.

@@ -36,14 +36,22 @@ export class LocalFolderProvider extends SyncProvider {
   }
 
   // --- Lien initial (geste utilisateur requis : ouvre le sélecteur) ---
-  async signIn() {
-    const handle = await window.showSaveFilePicker({
-      suggestedName: FILE_NAME,
-      types: [{
-        description: 'Bibliothèque MuseDesk',
-        accept: { 'application/json': ['.json'] },
-      }],
-    });
+  // Deux sélecteurs : celui qui CRÉE vide un fichier existant dès qu'on le désigne. Pour
+  // reprendre une copie (autre ordinateur, fichier déplacé), il faut donc celui qui OUVRE.
+  async signIn({ existing = false } = {}) {
+    const types = [{
+      description: 'Bibliothèque MuseDesk',
+      accept: { 'application/json': ['.json'] },
+    }];
+    let handle;
+    if (existing) {
+      [handle] = await window.showOpenFilePicker({ types });
+      if ((await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
+        throw new DOMException('écriture refusée', 'NotAllowedError');
+      }
+    } else {
+      handle = await window.showSaveFilePicker({ suggestedName: FILE_NAME, types });
+    }
     this._handle = handle;
     await setMeta(HANDLE_KEY, handle);
     return true;
@@ -86,11 +94,10 @@ export class LocalFolderProvider extends SyncProvider {
     const file = await this._handle.getFile();
     const text = await file.text();
     if (!text.trim()) return { songs: [], setlists: [] }; // fichier vide = cas légitime (nouveau lien)
-    let data;
-    try {
-      data = JSON.parse(text);
-    } catch (_) {
-      // JSON corrompu : ne PAS écraser en repartant de zéro — signaler l'erreur.
+    let data = null;
+    try { data = JSON.parse(text); } catch (_) { /* dit juste dessous */ }
+    // Fichier abîmé ou étranger : ne PAS l'écraser en repartant de zéro.
+    if (!Array.isArray(data?.songs) && !Array.isArray(data?.setlists)) {
       throw new Error("ce fichier n'est pas une copie de MuseDesk, ou il est abîmé. Choisis-en un autre.");
     }
     return {
