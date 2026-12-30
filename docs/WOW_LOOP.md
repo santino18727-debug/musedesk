@@ -395,7 +395,8 @@ teintes ont quitté app.js pour styles.css (`[data-fifth]`).
 **Fait**
 - **Ajouter un morceau** : la grille à gauche, et à droite la page que le Lecteur montrera, recomposée
   pendant la frappe. Le compte des accords, des parties et la tonalité disent ce que l'app a compris.
-  L'aperçu suit le défilement de la grille. Sous 900 px, l'un passe sous l'autre.
+  L'aperçu suit, ligne à ligne, celle que l'on écrit ou que l'on fait défiler (`sourceLines`). Sous
+  900 px, l'un passe sous l'autre.
 - **La grille ne se replie plus** (`wrap="off"`, dans Éditer aussi) : une ligne d'accords repliée
   tombait sur les mauvaises paroles.
 - **PDF** : les erreurs de PDF.js sont dites en français, avec l'issue (`pdfErrorText`).
@@ -403,6 +404,8 @@ teintes ont quitté app.js pour styles.css (`[data-fifth]`).
   ID. Un échec prend la couleur du danger : il avait celle d'une réussite.
 - **Restaurer sur un appareil neuf** : les exemples du premier lancement, s'ils sont intacts et seuls,
   s'effacent devant la copie. Ils venaient en double (`hasOnlyDemos`).
+- **Copie automatique** : elle se compare au fichier qu'elle vient de lire, plus à son dernier envoi. Un
+  fichier choisi après une panne restait vide sous un « À jour » (`sameCopy`).
 
 **Retiré** : les consignes de développeur (« colle ton Client ID dans config.js »), les émojis des
 statuts, les boîtes imbriquées des Réglages.

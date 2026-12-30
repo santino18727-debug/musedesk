@@ -83,7 +83,8 @@ function tx(stores, mode, fn) {
           return;
         }
         transaction.oncomplete = () => resolve(result.value);
-        transaction.onerror   = () => reject(transaction.error);
+        // L'échec d'une demande remonte ici AVANT que la transaction ne porte l'erreur.
+        transaction.onerror   = (e) => reject(e.target.error || transaction.error);
         transaction.onabort   = () => reject(transaction.error);
       })
   );
@@ -268,9 +269,11 @@ export function putBackSongs(local, incoming, revived, now) {
 // Un appareil neuf n'a que les exemples du premier lancement, jamais touchés. Ils
 // s'effacent devant une copie : chaque appareil a tiré ses propres identifiants, les
 // exemples de l'autre seraient venus en double. Dès qu'un seul élément est à toi, rien
-// ne part.
-export function hasOnlyDemos(songs, setlists) {
-  const untouched = (r) => r.demo && r.createdAt === r.updatedAt;
+// ne part. Une partie de batterie jointe (metaKeys, « drum-midi:<id> ») ne change pas la
+// date du morceau, mais c'est déjà du travail.
+export function hasOnlyDemos(songs, setlists, metaKeys = []) {
+  const joined = new Set(metaKeys.map((key) => String(key).replace(/^[^:]*:/, '')));
+  const untouched = (r) => r.demo && r.createdAt === r.updatedAt && !joined.has(r.id);
   return [...songs, ...setlists].every((r) => r.deleted || untouched(r));
 }
 
@@ -292,7 +295,7 @@ export function restoreBackup({ songs, setlists }) {
   }
   const revived = new Set();
   const result = { value: { songs: { written: 0, kept: 0 }, setlists: { written: 0, kept: 0 }, skipped } };
-  return tx([STORE, STORE_SL], 'readwrite', (stores) => {
+  return tx([STORE, STORE_SL, STORE_META], 'readwrite', (stores) => {
     const merge = (store, list, count, decide) => {
       for (const incoming of list) {
         store.get(incoming.id).onsuccess = (e) => {
@@ -302,13 +305,23 @@ export function restoreBackup({ songs, setlists }) {
         };
       }
     };
-    let localSongs = [];
+    // Un exemple que la copie n'apporte pas laisse une trace de suppression, comme
+    // deleteSong : sans elle, la copie automatique le ramènerait dans l'instant.
+    const clearDemos = (store, locals, incoming) => {
+      const brought = new Set(incoming.map((r) => r.id));
+      for (const { id } of locals.filter((r) => r.demo)) {
+        if (brought.has(id)) store.delete(id);
+        else store.put({ id, deleted: true, deletedAt: now, updatedAt: now });
+      }
+    };
+    let localSongs = [], metaKeys = [];
+    stores[STORE_META].getAllKeys().onsuccess = (e) => { metaKeys = e.target.result; };
     stores[STORE].getAll().onsuccess = (e) => { localSongs = e.target.result; };
     stores[STORE_SL].getAll().onsuccess = (e) => {
       const localSetlists = e.target.result;
-      if (newSongs.some((s) => !s.deleted) && hasOnlyDemos(localSongs, localSetlists)) {
-        localSongs.filter((s) => s.demo).forEach((s) => stores[STORE].delete(s.id));
-        localSetlists.filter((s) => s.demo).forEach((s) => stores[STORE_SL].delete(s.id));
+      if (newSongs.some((s) => !s.deleted) && hasOnlyDemos(localSongs, localSetlists, metaKeys)) {
+        clearDemos(stores[STORE], localSongs, newSongs);
+        clearDemos(stores[STORE_SL], localSetlists, newSetlists);
       }
       // Les réponses d'une transaction arrivent dans l'ordre des demandes : tous les
       // morceaux sont tranchés avant la première setlist.

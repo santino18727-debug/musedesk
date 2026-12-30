@@ -8,6 +8,7 @@ import {
   renderSongHTML,
   foldText,
   sheetSummary,
+  sourceLines,
 } from './parser.js';
 
 describe('parser.js tests', () => {
@@ -323,4 +324,10 @@ test('sheetSummary compte les accords differents et les parties titrees', () => 
 test('sheetSummary : des paroles seules, ou rien, ne donnent aucun accord', () => {
   assert.deepStrictEqual(sheetSummary('Il etait une fois\nune chanson'), { chords: 0, parts: 0, key: '' });
   assert.deepStrictEqual(sheetSummary(''), { chords: 0, parts: 0, key: '' });
+});
+
+test('sourceLines : un depart par item, une ligne d accords et ses paroles n en font qu un', () => {
+  const raw = '[Verse]\nAm   C\nLa la la\n\nG   F\nD   A\n[F]La [G]la\nla la';
+  assert.deepStrictEqual(sourceLines(raw), [0, 1, 3, 4, 5, 6, 7]);
+  assert.strictEqual(sourceLines(raw).length, parseSong(raw).length);
 });

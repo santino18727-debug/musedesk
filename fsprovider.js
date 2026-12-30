@@ -91,7 +91,7 @@ export class LocalFolderProvider extends SyncProvider {
       data = JSON.parse(text);
     } catch (_) {
       // JSON corrompu : ne PAS écraser en repartant de zéro — signaler l'erreur.
-      throw new Error('Fichier de synchro illisible (JSON invalide)');
+      throw new Error("ce fichier n'est pas une copie de MuseDesk, ou il est abîmé. Choisis-en un autre.");
     }
     return {
       songs:    Array.isArray(data.songs)    ? data.songs    : [],

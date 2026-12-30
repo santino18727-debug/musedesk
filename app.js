@@ -2,7 +2,7 @@
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
 import * as db from './db.js?v=46';
-import { renderSongHTML, sheetSummary, detectKey, transposeChord, parseSong, isChord, foldText } from './parser.js?v=46';
+import { renderSongHTML, sheetSummary, sourceLines, detectKey, transposeChord, parseSong, isChord, foldText } from './parser.js?v=46';
 import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=46';
 import { LocalFolderProvider } from './fsprovider.js?v=46';
 import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=46';
@@ -2673,8 +2673,8 @@ function openPickerDialog(sl) {
 // DIALOGUE AJOUTER UN MORCEAU
 // ============================================================
 function openImportDialog() {
+  $('#import-dialog').showModal(); // avant la composition : fermé, rien n'a de hauteur
   composePreview();
-  $('#import-dialog').showModal();
   $('#imp-content').focus();
 }
 
@@ -2687,28 +2687,63 @@ function setDialogStatus(id, text, tone = '') {
 
 // La page se compose pendant la frappe, telle que le Lecteur la montrera : une grille
 // mal alignée se voit avant d'être rangée.
-function composePreview() {
+function composePreview({ typing = false } = {}) {
   const raw = $('#imp-content').value;
   const empty = !raw.trim();
   const { chords, parts, key } = sheetSummary(raw);
   $('#imp-page').innerHTML = empty
     ? '<p class="page-empty"><svg class="empty-illu" viewBox="0 0 200 170" aria-hidden="true" focusable="false"><use href="#illu-pupitre"/></svg>La page se composera ici.</p>'
     : renderSongHTML(raw);
-  $('#imp-count').textContent = empty ? '' : !chords ? 'Aucun accord reconnu'
+  const count = empty ? '' : !chords ? 'Aucun accord reconnu'
     : countOf(chords, 'accord') + (parts ? `, ${countOf(parts, 'partie')}` : '');
+  if ($('#imp-count').textContent !== count) $('#imp-count').textContent = count; // sinon relu à chaque lettre
   const plate = $('#imp-key');
   plate.innerHTML = key ? escapeHTML(key) : picto('note');
   plate.classList.toggle('tight', key.length > 2);
   const fifth = fifthOf(key);
   if (fifth === null) delete plate.dataset.fifth; else plate.dataset.fifth = fifth;
-  followSheet();
+  _sheetStarts = empty ? [] : sourceLines(raw);
+  if (typing) showTypedLine(); else followSheet();
 }
 
-// L'aperçu reste à la hauteur de ce que montre la grille.
+// --- La page suit la grille, ligne à ligne : une ligne d'accords et ses paroles n'en
+// font qu'une sur la page, les deux volets n'ont donc jamais les mêmes proportions.
+let _sheetStarts = [];  // ligne de la grille où commence chaque bloc de la page
+let _composing = 0;     // composition en attente pendant la frappe
+
+// Hauteur, dans la page, d'une ligne de la grille (fractions comprises).
+function pageYOf(line) {
+  const page = $('#imp-page');
+  const next = _sheetStarts.findIndex((start) => start > line);
+  const i = (next === -1 ? _sheetStarts.length : next) - 1;
+  const block = page.children[i];
+  if (!block) return { top: 0, bottom: 0, at: 0 };
+  const box = block.getBoundingClientRect();
+  const top = box.top - page.getBoundingClientRect().top - page.clientTop + page.scrollTop;
+  const span = (next === -1 ? $('#imp-content').value.split('\n').length : _sheetStarts[next]) - _sheetStarts[i];
+  return { top, bottom: top + box.height, at: top + box.height * Math.min(1, (line - _sheetStarts[i]) / span) };
+}
+
+// Pendant la frappe : la ligne où l'on écrit reste sous les yeux.
+function showTypedLine() {
+  const sheet = $('#imp-content'), page = $('#imp-page');
+  const { top, bottom } = pageYOf(sheet.value.slice(0, sheet.selectionStart).split('\n').length - 1);
+  const air = 24;
+  if (top - air < page.scrollTop) page.scrollTop = top - air;
+  else if (bottom + air > page.scrollTop + page.clientHeight) page.scrollTop = bottom + air - page.clientHeight;
+}
+
+// Au défilement : le repère glisse du haut du volet (début de la grille) à son bas (fin),
+// pour que les deux bouts se rejoignent.
 function followSheet() {
-  const from = $('#imp-content'), to = $('#imp-page');
-  const range = from.scrollHeight - from.clientHeight;
-  to.scrollTop = range > 0 ? (from.scrollTop / range) * (to.scrollHeight - to.clientHeight) : 0;
+  if (_composing) return; // la frappe fait défiler la grille : showTypedLine s'en charge
+  const sheet = $('#imp-content'), page = $('#imp-page');
+  const range = sheet.scrollHeight - sheet.clientHeight;
+  const done = range > 0 ? Math.min(1, sheet.scrollTop / range) : 0;
+  const { lineHeight, paddingTop } = getComputedStyle(sheet);
+  const line = (sheet.scrollTop + done * sheet.clientHeight - parseFloat(paddingTop)) / parseFloat(lineHeight);
+  const margin = parseFloat(getComputedStyle(page).paddingTop);
+  page.scrollTop = pageYOf(Math.max(0, line)).at - margin - done * (page.clientHeight - 2 * margin);
 }
 
 // Import depuis un fichier PDF : ouvre l'explorateur, extrait le texte, et
@@ -2731,6 +2766,8 @@ async function handlePdfPick(e) {
   } catch (err) {
     setDialogStatus('#imp-pdf-status', err.message, 'error');
   }
+  // Téléphone couché : la réponse tombe sous le bord de la fenêtre.
+  $('#imp-pdf-status').scrollIntoView({ block: 'nearest' });
 }
 
 async function saveImport(e) {
@@ -3648,11 +3685,14 @@ function markSyncOk() {
   try { localStorage.setItem('musedesk:lastSyncOk', _syncHealth.lastOk); } catch { /* quota/private mode */ }
   refreshSyncStatusIfOpen();
 }
-// Le navigateur nomme ses erreurs de fichier en anglais.
+// Le navigateur nomme ses erreurs de fichier et de réseau en anglais.
 function syncErrorText(err) {
   if (err?.name === 'NotFoundError') return 'le fichier a été déplacé ou supprimé.';
   if (err?.name === 'NotAllowedError') return "l'accès au fichier a été refusé.";
-  return err?.message || 'raison inconnue.';
+  if (err?.name === 'QuotaExceededError') return "il n'y a plus assez de place pour l'enregistrer.";
+  if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) return "le réseau n'a pas répondu.";
+  if (err instanceof DOMException || !err?.message) return "le fichier n'a pas pu être lu ou écrit.";
+  return err.message;
 }
 function markSyncError(err) {
   _syncHealth.lastError = syncErrorText(err);
@@ -3704,9 +3744,9 @@ async function autoSyncNow() {
     if (provider?.isAuthenticated && !(await provider.isAuthenticated())) return null;
     const res = await syncNow();
     if (res && res.ok) {
-      markSyncOk();
       state.songs    = await db.getAllSongs();
       state.setlists = await db.getAllSetlists();
+      markSyncOk(); // après la relecture : les Réglages comptent les morceaux reçus
       // Ne pas perturber le lecteur ; rafraîchir seulement la vue affichée.
       if (!viewSetlist.hidden) { renderSetlistSidebar(); renderSetlistDetail({ animate: false }); }
       else if (!viewLibrary.hidden) { renderLibrary({ animate: false }); }
@@ -3796,8 +3836,10 @@ function bindAllEvents() {
   $('#imp-cancel').addEventListener('click', () => closeDialog($('#import-dialog')));
   $('#imp-pdf-btn').addEventListener('click', () => $('#imp-pdf-input').click());
   $('#imp-pdf-input').addEventListener('change', handlePdfPick);
-  let composing;
-  $('#imp-content').addEventListener('input', () => { clearTimeout(composing); composing = setTimeout(composePreview, 60); });
+  $('#imp-content').addEventListener('input', () => {
+    clearTimeout(_composing);
+    _composing = setTimeout(() => { composePreview({ typing: true }); _composing = 0; }, 60);
+  });
   $('#imp-content').addEventListener('scroll', followSheet, { passive: true });
 
   $('#lib-search').addEventListener('input', (e) => {
@@ -4325,7 +4367,7 @@ function bindAllEvents() {
       updateSettingsUI();
     } catch (err) {
       // C10 : statut inline plutôt qu'alert() natif
-      showSettingsError(`Connexion impossible : ${err.message}`);
+      showSettingsError(`Connexion impossible : ${syncErrorText(err)}`);
     } finally {
       btn.disabled  = false;
       btn.textContent = 'Se connecter';
@@ -4340,12 +4382,14 @@ function bindAllEvents() {
 
     try {
       const res = await syncNow();
+      if (res.skipped) throw new Error('la connexion à Google a expiré. Reconnecte-toi.');
       state.songs    = await db.getAllSongs();
       state.setlists = await db.getAllSetlists();
+      markSyncOk();
       renderLibrary({ animate: false });
       setDialogStatus('#settings-sync-result', `Synchronisé : ${countOf(res.pulled, 'élément reçu', 'éléments reçus')}, ${countOf(res.pushed, 'envoyé')}.`, 'ok');
     } catch (err) {
-      showSettingsError(`La synchronisation a échoué : ${err.message}`);
+      markSyncError(err); // les Réglages le disent, et proposent de se reconnecter
     }
     btn.disabled    = false;
     btn.textContent = 'Synchroniser';

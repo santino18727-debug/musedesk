@@ -94,3 +94,8 @@ test('un exemple modifie, un morceau ou une setlist a soi, et l appareil n est p
   assert.equal(hasOnlyDemos([demo('a'), { id: 'b', createdAt: NOW, updatedAt: NOW }], []), false);
   assert.equal(hasOnlyDemos([demo('a')], [{ id: 's', createdAt: NOW, updatedAt: NOW }]), false);
 });
+
+test('une partie de batterie jointe a un exemple compte deja comme du travail', () => {
+  assert.equal(hasOnlyDemos([demo('a'), demo('b')], [], ['fs-handle', 'drum-midi:zzz']), true);
+  assert.equal(hasOnlyDemos([demo('a'), demo('b')], [], ['drum-midi:b']), false);
+});
