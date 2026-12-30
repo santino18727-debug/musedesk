@@ -2013,10 +2013,16 @@ async function openConcertSong(opts = {}) {
 }
 
 // Une synchro peut raccourcir la liste pendant le concert : la position se relit sur le
-// morceau joué, sinon « suivant » en sautait un.
+// morceau joué, sinon « suivant » en sautait un. Si c'est lui qu'on a retiré, le suivant
+// a pris sa place. Rend les positions voisines.
 function realignConcert(sl) {
   const at = sl.songIds.indexOf(state.current?.id);
-  if (at >= 0) state.concertIndex = at;
+  if (at < 0) {
+    const gap = Math.min(state.concertIndex, sl.songIds.length);
+    return { prev: gap - 1, next: gap };
+  }
+  state.concertIndex = at;
+  return { prev: at - 1, next: at + 1 };
 }
 
 async function concertNext() {
@@ -2024,9 +2030,9 @@ async function concertNext() {
   if (pageBy(1)) return;                                 // P1 : d'abord paginer dans le morceau
   const sl = await getSetlistForRender(state.currentSetlistId); // B5 : snapshot mémoire en follower (ici: leader)
   if (!sl) return;
-  realignConcert(sl);
-  if (state.concertIndex < sl.songIds.length - 1) {
-    state.concertIndex++;
+  const { next } = realignConcert(sl);
+  if (next < sl.songIds.length) {
+    state.concertIndex = next;
     await withPageTurn(1, () => openConcertSong());       // openReader repositionne le scroll en haut
   }
 }
@@ -2036,9 +2042,9 @@ async function concertPrev() {
   if (pageBy(-1)) return;                                // P1 : d'abord remonter dans le morceau
   const sl = await getSetlistForRender(state.currentSetlistId);
   if (!sl) return;
-  realignConcert(sl);
-  if (state.concertIndex > 0) {
-    state.concertIndex--;
+  const { prev } = realignConcert(sl);
+  if (prev >= 0) {
+    state.concertIndex = prev;
     await withPageTurn(-1, () => openConcertSong());
   }
 }
@@ -2354,14 +2360,29 @@ const setlistRow = (songId) =>
 let dragged = null; // identifiant du morceau tenu
 let drop = null;    // { over, after }
 
-// Au doigt, un deuxième appui rapide tombe là où les boutons viennent de disparaître :
-// pendant ce délai, toucher un titre n'ouvre pas le Lecteur.
-const ROW_SETTLE_MS = 700;
-let _rowActionAt = -Infinity;
+// Dernier appui sur une action de ligne : { songId, dir, x, y, at }. La ligne se déplace,
+// pas le doigt : un appui répété au même endroit répète l'action sur le MÊME morceau.
+// Sans cela il tombait sur la ligne voisine, défaisait le déplacement ou ouvrait le
+// Lecteur. Après un retrait (dir 0), il ne fait rien.
+const REPEAT_MS = 1200;
+const REPEAT_PX = 40;
+let _rowTap = null;
+function repeatsRowTap(e) {
+  return !!_rowTap && e.detail > 0 // 0 au clavier, où le foyer suit déjà la ligne
+    && e.timeStamp - _rowTap.at < REPEAT_MS
+    && Math.hypot(e.clientX - _rowTap.x, e.clientY - _rowTap.y) < REPEAT_PX;
+}
 
 // Actions des lignes, déléguées à la liste : ouvrir, déplier, déplacer, retirer, glisser.
 function bindSetlistRows(list, sl) {
   list.addEventListener('click', (e) => {
+    const act = (songId, dir) => {
+      _rowTap = { songId, dir, x: e.clientX, y: e.clientY, at: e.timeStamp };
+      const shown = playableIds(sl);
+      const neighbour = dir && shown[shown.indexOf(songId) + dir];
+      if (neighbour) moveSetlistSong(sl, songId, sl.songIds.indexOf(neighbour), { dir });
+    };
+    if (repeatsRowTap(e)) { act(_rowTap.songId, _rowTap.dir); return; }
     const row = e.target.closest('.song-row');
     if (!row) return;
     const id = row.dataset.songId;
@@ -2371,22 +2392,9 @@ function bindSetlistRows(list, sl) {
       return;
     }
     const move = e.target.closest('.row-move');
-    if (move) {
-      const dir = Number(move.dataset.dir);
-      const shown = playableIds(sl);
-      const neighbour = shown[shown.indexOf(id) + dir];
-      _rowActionAt = performance.now();
-      if (neighbour) moveSetlistSong(sl, id, sl.songIds.indexOf(neighbour), { dir });
-      return;
-    }
-    if (e.target.closest('.row-x')) {
-      _rowActionAt = performance.now();
-      removeSetlistSong(sl, id);
-      return;
-    }
+    if (move) { act(id, Number(move.dataset.dir)); return; }
+    if (e.target.closest('.row-x')) { act(id, 0); removeSetlistSong(sl, id); return; }
     if (e.target.closest('.row-actions')) return; // entre deux boutons : ni action ni ouverture
-    // detail vaut 0 au clavier, qui n'a pas de doigt à côté du bouton.
-    if (e.detail > 0 && performance.now() - _rowActionAt < ROW_SETTLE_MS) return;
     // A (audit) — passe TOUJOURS par openSetlistSong (pose concertMode/concertIndex) :
     // le chaînage et le badge n/N survivent à un aller-retour lecteur ↔ liste.
     // Item 2 (Éclat B) : source du morph = le titre de CETTE ligne.
@@ -2396,6 +2404,8 @@ function bindSetlistRows(list, sl) {
   // Glisser-déposer : un trait doré montre la place exacte où le morceau tombera.
   const clearMarker = () => list.querySelectorAll('.drop-before, .drop-after')
     .forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+  // Une synchro peut retirer le morceau tenu, ou celui qu'il survole : le geste s'annule.
+  const holding = () => dragged && sl.songIds.includes(dragged);
   const landing = () => dropIndex(sl.songIds.indexOf(dragged), sl.songIds.indexOf(drop.over), drop.after);
 
   list.addEventListener('dragstart', (e) => {
@@ -2409,7 +2419,7 @@ function bindSetlistRows(list, sl) {
     requestAnimationFrame(() => { if (dragged) row.classList.add('dragging'); });
   });
   list.addEventListener('dragover', (e) => {
-    if (!dragged) return;
+    if (!holding()) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     const row = e.target.closest('.song-row');
@@ -2425,7 +2435,7 @@ function bindSetlistRows(list, sl) {
     drop = null;
   });
   list.addEventListener('drop', (e) => {
-    if (!dragged || !drop) return;
+    if (!holding() || !drop || !sl.songIds.includes(drop.over)) return;
     e.preventDefault();
     const to = landing();
     if (to !== sl.songIds.indexOf(dragged)) moveSetlistSong(sl, dragged, to);
@@ -2441,8 +2451,10 @@ function bindSetlistRows(list, sl) {
 // Déplace un morceau à la position `to` de songIds. `dir` : flèche utilisée, pour lui
 // rendre le focus après le re-rendu et permettre plusieurs déplacements de suite.
 async function moveSetlistSong(sl, songId, to, { dir } = {}) {
+  const from = sl.songIds.indexOf(songId);
+  if (from < 0) return; // splice(-1) aurait effacé le dernier morceau
   const beforeRect = setlistRow(songId)?.getBoundingClientRect(); // F (audit) : FIRST, avant mutation
-  sl.songIds.splice(sl.songIds.indexOf(songId), 1);
+  sl.songIds.splice(from, 1);
   sl.songIds.splice(to, 0, songId);
   await db.updateSetlist(sl);
   state.setlists = await db.getAllSetlists();
@@ -2542,10 +2554,9 @@ function openPickerDialog(sl) {
   const addSong = (songId) => (adding = adding.catch(() => {}).then(async () => {
     const cur = await db.getSetlist(sl.id);
     if (!cur || cur.deleted) { dialog.close(); return; } // supprimée ailleurs
-    Object.assign(sl, cur);
-    if (sl.songIds.includes(songId)) return;
-    sl.songIds.push(songId);
-    await db.updateSetlist(sl);
+    const next = cur.songIds.includes(songId) ? cur : { ...cur, songIds: [...cur.songIds, songId] };
+    if (next !== cur) await db.updateSetlist(next);
+    Object.assign(sl, next); // après l'écriture : un refus laisse le morceau à ajouter
   }));
   const renderPicker = (q = '') => {
     listEl.innerHTML = '';
@@ -2605,7 +2616,20 @@ function openPickerDialog(sl) {
             if (focused) searchEl.focus();
           } else if (focused) next.focus({ preventScroll: true });
         };
-        await addSong(song.id);
+        try {
+          await addSong(song.id);
+        } catch (err) {
+          console.error("MuseDesk — ajout à la setlist refusé :", err);
+          item.classList.remove('taken');
+          taken = false;
+          // Dans la fenêtre : un toast passerait derrière elle.
+          listEl.querySelector('.picker-none')?.remove();
+          listEl.insertAdjacentHTML('afterbegin',
+            `<p class="picker-none" role="alert">« ${escapeHTML(song.title)} » n'a pas été ajouté : le stockage du navigateur a refusé. Réessaie.</p>`);
+          listEl.scrollTop = 0;
+          return;
+        }
+        listEl.querySelector('[role="alert"]')?.remove();
         state.setlists = await db.getAllSetlists();
         renderSetlistSidebar();
         renderSetlistDetail({ animate: false });
@@ -4393,10 +4417,10 @@ function bindAllEvents() {
   // Couvre TOUS les <dialog> : focus initial à l'ouverture + retour du focus sur
   // l'élément déclencheur à la fermeture (sinon l'utilisateur clavier est éjecté
   // en haut de page). showModal() natif gère déjà le piège de focus + Escape.
-  let _dialogTrigger = null;
+  const dialogTriggers = new WeakMap(); // un par fenêtre : « À propos » s'ouvre par-dessus Réglages
   const _origShowModal = HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal = function (...args) {
-    _dialogTrigger = document.activeElement;
+    dialogTriggers.set(this, document.activeElement);
     const r = _origShowModal.apply(this, args);
     const first = this.querySelector(
       'input:not([type=hidden]):not([disabled]), button:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -4406,8 +4430,8 @@ function bindAllEvents() {
   };
   document.querySelectorAll('dialog').forEach((dlg) => {
     dlg.addEventListener('close', () => {
-      const t = _dialogTrigger;
-      _dialogTrigger = null;
+      const t = dialogTriggers.get(dlg);
+      dialogTriggers.delete(dlg);
       // Le bouton d'origine a pu être re-rendu (même id) ou se trouver dans le tiroir replié.
       const back = t && (t.isConnected ? t : t.id && document.getElementById(t.id));
       if (!back) return;

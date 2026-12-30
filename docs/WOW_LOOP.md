@@ -331,11 +331,13 @@ liste de fiches. `?v=44` / `CACHE musedesk-v50`.
   tempo, au-dessus du ruban des tonalités. Un morceau sans tempo est un point vide. Sous trois tempos
   connus, la courbe se cache et dit pourquoi. Tout est en pourcentages, rien n'est mesuré.
 - **La tonalité jouée** : « Creep » baissé de deux demi-tons affiche F, « original en G ».
-- **Dix morceaux sur une tablette couchée** : lignes de 46 px, titres en Cormorant 22 px. Sous 900 px
-  le titre passe sur deux lignes au lieu d'être coupé.
+- **Dix morceaux sur une tablette couchée** : lignes de 46 px, titres en Cormorant 22 px. Un titre
+  long passe sur deux lignes au lieu d'être coupé ; l'artiste s'efface avant lui.
 - **Déplacer, retirer** : flèches et croix toujours visibles ; sur téléphone elles se déplient, avec
-  leur nom, sous la ligne dont on touche la poignée. À la souris, un trait doré annonce la place.
+  leur nom, sous la ligne dont on touche la poignée, et le bouton reste sous le doigt d'un appui à
+  l'autre. À la souris, un trait doré annonce la place. Une synchro au milieu du geste ne le perd pas.
 - **Ajouter un morceau** : toute la ligne répond, la fenêtre ne change plus de taille en tapant.
+  Chaque ajout relit la setlist : il n'écrase plus ce qu'un autre appareil vient d'y changer.
 - **Morceau effacé ailleurs mais encore cité** : ni compté ni ouvert. Le concert démarrait sur une
   page vide quand c'était le premier.
 - **Sans aucune setlist**, le téléphone garde son bouton de menu.
