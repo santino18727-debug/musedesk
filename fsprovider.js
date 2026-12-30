@@ -13,8 +13,8 @@
 // ⚠️ Support : Chromium desktop (Chrome, Edge). Pas Firefox/Safari, pas iOS.
 // -----------------------------------------------------------------------------
 
-import { SyncProvider } from './sync.js?v=43';
-import { getMeta, setMeta, delMeta } from './db.js?v=43';
+import { SyncProvider } from './sync.js?v=44';
+import { getMeta, setMeta, delMeta } from './db.js?v=44';
 
 const HANDLE_KEY = 'fsFileHandle';
 const FILE_NAME  = 'musedesk-library.json';
