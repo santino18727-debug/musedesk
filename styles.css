@@ -449,26 +449,55 @@ body.concert-live .content { --grain-op: var(--grain-concert-op); }
 .btn-danger { color: var(--danger-bright); border-color: var(--danger-tint); }
 .btn-danger:hover { color: var(--danger-bright); border-color: var(--danger); background: var(--danger-tint); }
 
-/* B6 — Mode Pupitre follower : lecture seule stricte. Neutralise les contrôles
-   d'édition/navigation (taps/swipe/clavier sont aussi gardés en JS par isFollower()).
-   #btn-back et le titre restent actifs pour pouvoir quitter. */
-/* Issue 12 — read-only ciblé : on neutralise chaque contrôle SAUF A−/A+
-   (#btn-font-dec/inc), pour que le follower règle SA propre taille de texte. */
+/* B6 — Mode Pupitre, côté suiveur : lecture seule stricte (taps, balayages et clavier
+   sont aussi gardés en JS par isFollower()). Les commandes du meneur disparaissent : en
+   grisé, elles prenaient la place de la musique sans répondre. Restent A− et A+, car
+   chaque pupitre garde sa taille de lecture, et la sortie. */
+.follower-state, .tools .follower-leave { display: none; }
 body.pupitre-follower .livebar,
+body.pupitre-follower .metro-pop,
 body.pupitre-follower #transpose-panel,
+body.pupitre-follower .tap,
+body.pupitre-follower #btn-back,
+body.pupitre-follower .tools .divider,
 body.pupitre-follower #btn-twocol,
 body.pupitre-follower #btn-transpose-toggle,
 body.pupitre-follower #btn-scroll,
 body.pupitre-follower #btn-edit-song,
-body.pupitre-follower #btn-pupitre { pointer-events: none; }
-body.pupitre-follower .livebar,
-body.pupitre-follower #btn-twocol,
-body.pupitre-follower #btn-transpose-toggle,
-body.pupitre-follower #btn-scroll,
-body.pupitre-follower #btn-edit-song,
-body.pupitre-follower #btn-pupitre { opacity: .45; }
-/* Le suiveur ne tourne pas les pages : pas de chevrons qui ne répondent pas. */
-body.pupitre-follower .tap { display: none; }
+body.pupitre-follower #btn-pupitre { display: none; }
+body.pupitre-follower .tools { align-items: center; }
+body.pupitre-follower .tools .follower-leave { display: inline-flex; gap: .3em; }
+body.pupitre-follower .follower-state {
+  display: inline-flex; align-items: center; gap: 8px; margin-right: var(--s-2);
+  font-size: 14px; font-weight: 600; line-height: 1.25; color: var(--text-2);
+}
+.follower-state::before {
+  content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: currentColor;
+}
+body.pupitre-follower .follower-state.live { color: var(--go); }
+body.pupitre-follower .follower-state.cut { color: var(--danger-bright); }
+
+/* Le morceau d'après, au pied de la grille. */
+.follower-next { display: none; }
+body.pupitre-follower .reader-body {
+  display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+}
+body.pupitre-follower .content { padding-bottom: 40px; }
+body.pupitre-follower .conductor { grid-area: 1 / 2 / span 2; width: var(--conductor-w); }
+body.pupitre-follower .follower-next:not([hidden]) {
+  grid-area: 2 / 1; display: flex; align-items: center; gap: 14px;
+  min-height: 58px; padding: 10px var(--s-9);
+  background: var(--bg-1); border-top: 1px solid var(--border-strong);
+}
+.nx-label, .nx-capo { flex: none; font-size: 14px; color: var(--text-2); }
+.nx-song {
+  flex: 1; min-width: 0; font-size: 14px; color: var(--text-2);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.nx-song b {
+  margin-right: 6px; font: 700 21px/1.2 var(--display-xl); color: var(--text);
+  font-variant-numeric: lining-nums;
+}
 
 /* Le bandeau prend sa hauteur dans l'écran au lieu de pousser la page dehors :
    les vues (100dvh chacune) débordaient de toute la hauteur du bandeau. */
@@ -993,7 +1022,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 
 /* Toolbar lecteur */
 .toolbar {
-  display: flex; align-items: center; gap: var(--s-4);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--s-4);
   padding: 11px var(--s-5);
   /* Partition Gravée #2 : panneau de vélin OPAQUE, plus de verre/blur. */
   background: var(--bg-glass);
@@ -1006,8 +1035,10 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
   background: linear-gradient(90deg, transparent, rgba(201,164,92,.25), transparent);
 }
+/* 260px au moins pour le titre, sinon les commandes passent dessous : entre 900 et 1100px,
+   elles lui prenaient toute sa place et il n'y avait plus de titre du tout. */
 .title-wrap {
-  flex: 1; display: flex; align-items: center; gap: var(--s-3); min-width: 0;
+  flex: 1 1 260px; display: flex; align-items: center; gap: var(--s-3); min-width: 0;
 }
 .title {
   font-family: var(--display); font-size: var(--fs-md); font-weight: 700;
@@ -1015,12 +1046,14 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 }
 .tools { display: flex; gap: var(--s-2); }
 
+/* Le titre reçoit le foyer pour être annoncé, sans être un bouton : pas de cadre. */
+#reader-title:focus-visible { outline: none; }
+
 /* Contenu chanson */
 .content {
   flex: 1; overflow: auto;
   font-family: var(--mono); line-height: 1.2;
-  --pad-top: var(--s-8);
-  padding: var(--pad-top) var(--s-9) 100px;
+  padding: var(--s-8) var(--s-9) 100px;
   font-size: 26px; position: relative; color: var(--text);
   /* Partition Gravée #4 : page vélin/gravée — le grain vient de .content::after
      (rejointe au sélecteur .grain-surface partagé ci-dessus) ; ce vignettage
@@ -1038,8 +1071,8 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   /* Pas de scroll-snap ici : les colonnes CSS ne sont pas des éléments, donc aucun
      point de snap valide → un `scroll-snap-type: mandatory` annulait le scroll
      programmatique (snap-back à 0). La pagination est calée en JS (pageBy). */
-  /* 23px / gap 40px : ce mode = beaucoup de contenu lu à distance (scène) */
-  column-count: 2; column-gap: 40px;
+  /* 23px / gap 48px : ce mode = beaucoup de contenu lu à distance (scène) */
+  column-count: 2; column-gap: 48px; /* autant que la marge : la page suivante ne dépasse pas */
   column-rule: 1px solid var(--border-soft);
   padding: 34px 48px 86px;
   font-size: 23px; line-height: 1.18;
@@ -1165,7 +1198,7 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
     box-shadow: inset 14px 0 18px -16px var(--shadow-dark);
   }
   /* Les éléments flottants restent centrés sur la grille, pas sur l'écran. */
-  .with-conductor .livebar, .with-conductor .metro-pop { left: calc(50% - var(--conductor-w) / 2); }
+  .with-conductor .livebar { left: calc(50% - var(--conductor-w) / 2); }
   .with-conductor .livebar { max-width: calc(100vw - var(--conductor-w) - 24px); flex-wrap: wrap; justify-content: center; row-gap: 6px; }
   .with-conductor .content { padding-right: 40px; }
   /* Les zones de page bordent la grille, pas la colonne du Conducteur. */
@@ -1195,7 +1228,8 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
 }
 .conductor-seq { display: block; margin-top: 3px; font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--chord); }
 .content.no-chords ~ .conductor .conductor-seq { display: none; }
-.conductor li button:hover { background: var(--bg-3); }
+.conductor li button:disabled { cursor: default; } /* suiveur : le plan se lit, le meneur mène */
+.conductor li button:enabled:hover { background: var(--bg-3); }
 .conductor li button[aria-current] { border-left: 4px solid var(--accent); padding-left: 12px; background: var(--accent-tint); }
 .conductor li button[aria-current] b { color: var(--accent); }
 .conductor li button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -1203,7 +1237,6 @@ body.pupitre-follower #view-setlist { height: 100%; min-height: 0; }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px;
   overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
 }
-body.pupitre-follower .conductor li button { pointer-events: none; }
 
 /* Pagination deux colonnes */
 .page-nav {
@@ -1977,14 +2010,13 @@ p.curve-cap { margin-bottom: 8px; }
    POPOVER MÉTRONOME
    ============================================================ */
 .metro-pop {
-  position: fixed;
-  bottom: 78px;
-  left: 50%;
-  transform: translateX(-50%) translateX(-80px); /* décalé vers le BPM button */
+  /* Place et pointe : placeMetroPop(), d'après le bouton du tempo. */
+  position: fixed; bottom: 90px; left: 50%;
+  transform: translateX(-50%);
   background: linear-gradient(180deg, var(--bg-2), var(--bg-1));
   border: 1px solid var(--border-strong);
   border-radius: var(--r-lg);
-  padding: 16px 18px;
+  padding: 20px 22px;
   box-shadow: var(--sh-3);
   /* Partition Gravée #2 : fond déjà opaque (--bg-2/--bg-1) — blur résiduel
      retiré, dernière fenêtre de "verre" du Lecteur. */
@@ -1992,19 +2024,12 @@ p.curve-cap { margin-bottom: 8px; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
   animation: metroIn .22s var(--ease) both;
-  min-width: 210px;
+  width: min(300px, calc(100vw - 16px));
 }
 .metro-bpm-display {
-  /* Boucle Atelier — lecture BPM, 44px : le plus grand usage de --display,
-     bascule Cormorant. Tracking resserré d'un cran de plus qu'en Georgia.
-     NB non vérifié : font-variant-numeric:tabular-nums plus bas suppose que
-     Cormorant expose la feature OpenType "tnum" ; si absente, dégradation
-     propre (chiffres proportionnels, juste un léger jitter visuel — pas de
-     casse fonctionnelle). */
   font-family: var(--display-xl);
-  font-size: 44px;
+  font-size: 64px;
   font-weight: 700;
   letter-spacing: -.04em;
   color: var(--chord);
@@ -2012,24 +2037,34 @@ p.curve-cap { margin-bottom: 8px; }
      (itération 2, hors périmètre ici) module ce relief plutôt qu'un halo. */
   text-shadow: 0 1px 1px rgba(3,3,9,.5);
   line-height: 1;
-  font-variant-numeric: tabular-nums;
+  /* Chiffres alignés : les elzéviriens de Cormorant faisaient un « 1 » en petit I. */
+  font-variant-numeric: lining-nums tabular-nums;
 }
+.metro-unit { font-size: 13px; color: var(--text-2); }
+.metro-beats { display: flex; gap: 12px; margin: 16px 0; }
+.metro-beats i {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 1px solid var(--border-strong); background: var(--bg);
+}
+.metro-beats .on { background: var(--chord); border-color: var(--chord); }
+.metro-beats .on:first-child { background: var(--accent); border-color: var(--accent); }
 .metro-controls {
   display: flex;
-  gap: 6px;
+  gap: 8px;
+  width: 100%;
 }
 .metro-step {
-  padding: 6px 10px;
-  font-size: 13px;
+  flex: 1; height: 44px; padding: 0;
+  font-size: 15px;
   font-weight: 600;
-  min-width: 36px;
   justify-content: center;
 }
 .metro-actions {
   display: flex;
   gap: 8px;
-  width: 100%;
+  width: 100%; margin-top: 10px;
 }
+.metro-actions .btn { height: 46px; }
 .metro-tap {
   flex: 1;
   justify-content: center;
@@ -2048,7 +2083,7 @@ p.curve-cap { margin-bottom: 8px; }
 .metro-pop::after {
   content: "";
   position: absolute; bottom: -7px;
-  left: 50%; transform: translateX(-50%) rotate(45deg);
+  left: calc(50% + var(--tip, 0px)); transform: translateX(-50%) rotate(45deg);
   width: 13px; height: 13px;
   background: var(--bg-1);
   border-right: 1px solid var(--border-strong);
@@ -2236,25 +2271,6 @@ p.curve-cap { margin-bottom: 8px; }
   line-height: 1.5;
   margin-bottom: 14px;
 }
-.drive-status {
-  font-size: 13px;
-  font-weight: 600;
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 5px 12px; border-radius: var(--r-pill);
-  background: var(--bg-2); border: 1px solid var(--border);
-}
-.drive-status::before {
-  content: ""; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--text-3); flex-shrink: 0;
-}
-.drive-status.status-on {
-  color: var(--go); border-color: var(--go-line); background: var(--go-tint);
-}
-.drive-status.status-on::before {
-  background: var(--go); /* Partition Gravée #2 : plus de halo, le disque plein suffit. */
-}
-.drive-status.status-off { color: var(--text-3); }
-
 /* ============================================================
    MODE PUPITRE — bandeau follower + dialogue QR
    ============================================================ */
@@ -2284,42 +2300,46 @@ p.curve-cap { margin-bottom: 8px; }
   z-index: -1;
   pointer-events: none;
 }
-.follower-banner::before {
-  content: ""; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--text-3); flex-shrink: 0;
-  transition: background var(--t), box-shadow var(--t);
-}
-.follower-banner.connecting { color: var(--text-3); }
-.follower-banner.live {
-  color: var(--go); border-color: var(--go-line); background: var(--go-tint);
-}
-.follower-banner.live::before { background: var(--go); /* plus de halo */ }
-.follower-banner.offline,
-.follower-banner.leader-gone {
-  color: var(--danger-bright); border-color: var(--danger); background: var(--danger-tint);
-}
-.follower-banner.offline::before,
-.follower-banner.leader-gone::before { background: var(--danger); }
-
-/* Dialogue leader : QR sur fond blanc (indispensable à la lisibilité du code
-   par l'appareil photo sur thème sombre — quiet zone comprise). */
+/* Fenêtre du meneur : le code à gauche, à la taille qu'il faut pour être visé de loin ;
+   à droite, qui suit. */
+.stand-dialog { width: min(880px, 94vw); }
+.stand-dialog[open] { display: flex; gap: 34px; padding: 30px; }
 .pupitre-qr {
-  display: flex; align-items: center; justify-content: center;
-  padding: 16px; margin: 12px 0;
-  background: #fff;
-  /* Encre sombre : couvre aussi le texte de repli « QR indisponible » */
-  color: var(--accent-ink);
-  border-radius: var(--r-md);
+  flex: none; align-self: flex-start; display: grid; place-items: center;
+  width: clamp(220px, min(38vw, 100dvh - 120px), 348px); aspect-ratio: 1;
+  /* Encre sur vélin clair : le contraste d'une page imprimée, sans le blanc qui éblouit
+     dans le noir. La marge de lecture est dans le tracé. */
+  background: var(--text); color: var(--bg);
+  border-radius: var(--r-md); overflow: hidden; text-align: center; font-size: 14px;
 }
-.pupitre-qr:empty { display: none; }
-.pupitre-link-row { margin: 0 0 12px; }
-
-/* C5c — bouton « Quitter le suivi » dans le bandeau follower (compact, hérite
-   de .btn ; le bandeau est HORS des zones pointer-events:none du mode B6). */
-.follower-banner .follower-leave {
-  padding: 4px 10px; font-size: 12.5px;
-  flex-shrink: 0;
+.pupitre-qr svg { width: 100%; height: 100%; }
+.pupitre-qr path { fill: currentColor; }
+.pupitre-qr.wait { background: none; color: var(--text-3); border: 1px dashed var(--border-strong); }
+.pupitre-qr.wait .picto { width: 56px; height: 56px; stroke-width: 1; }
+.pupitre-qr.wait path { fill: none; }
+.stand-side { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.stand-dialog h2 { font-size: 28px; margin-bottom: 6px; }
+.stands { display: flex; flex-wrap: wrap; gap: 10px; }
+.stand {
+  display: grid; place-items: center; width: 56px; height: 56px;
+  border: 1px dashed var(--border-strong); border-radius: var(--r-md); color: var(--text-3);
+  font-size: 15px; font-weight: 700;
 }
+.stand .picto { width: 30px; height: 30px; stroke-width: 1.5; }
+.stand.on { border: 1px solid var(--go-line); background: var(--go-tint); color: var(--go); }
+.stands.cut .stand.on { border-color: var(--border-strong); background: none; color: var(--text-3); }
+.stand.in { animation: standIn .32s var(--ease) both; }
+@keyframes standIn { from { opacity: 0; transform: translateY(6px) scale(.9); } }
+.stand-status {
+  margin-top: 12px; font: 700 22px/1.2 var(--display-xl); color: var(--text);
+  font-variant-numeric: lining-nums;
+}
+.stand-status.cut { color: var(--danger-bright); }
+.stand-note { margin-top: 4px; font-size: 14px; line-height: 1.45; color: var(--text-2); }
+.stand-note:empty { display: none; }
+#pupitre-url { margin-top: 12px; }
+.stand-dialog .dialog-actions { margin-top: auto; padding-top: 20px; }
+#pupitre-close { margin-left: auto; }
 
 /* C2 — Toast avec action (undo) : un seul à la fois, posé par app.js (showToast) */
 .toast {
@@ -2398,11 +2418,7 @@ p.curve-cap { margin-bottom: 8px; }
 /* R1 — keyframes dédiées qui PRÉSERVENT le transform de base des éléments
    décalés. panelIn/floatUp écrasent `transform` (fill:both) : appliquées à un
    élément centré par translateX, elles lui font perdre son centrage. */
-@keyframes metroIn { /* .metro-pop desktop : conserve translateX(-50%) translateX(-80px) */
-  from { opacity: 0; transform: translateX(-50%) translateX(-80px) translateY(10px) scale(.98); }
-  to   { opacity: 1; transform: translateX(-50%) translateX(-80px) translateY(0) scale(1); }
-}
-@keyframes metroInMobile { /* .metro-pop ≤700px : centré simple translateX(-50%) */
+@keyframes metroIn { /* centré sur sa place : le translateX(-50%) reste */
   from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(.98); }
   to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
@@ -2429,11 +2445,7 @@ p.curve-cap { margin-bottom: 8px; }
 .panel.closing       { animation: panelOut .18s var(--ease) both; }
 .chord-popup.closing { animation: panelOut .12s var(--ease) both; }
 
-@keyframes metroOut { /* .metro-pop desktop : conserve translateX(-50%) translateX(-80px) */
-  from { opacity: 1; transform: translateX(-50%) translateX(-80px) translateY(0) scale(1); }
-  to   { opacity: 0; transform: translateX(-50%) translateX(-80px) translateY(10px) scale(.98); }
-}
-@keyframes metroOutMobile { /* .metro-pop ≤700px : centré simple translateX(-50%) */
+@keyframes metroOut { /* centré sur sa place : le translateX(-50%) reste */
   from { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
   to   { opacity: 0; transform: translateX(-50%) translateY(10px) scale(.98); }
 }
@@ -2489,13 +2501,14 @@ p.curve-cap { margin-bottom: 8px; }
 
 /* Tablette en portrait : la barre du lecteur passe à la ligne */
 @media (max-width: 900px) {
-  .toolbar { flex-wrap: wrap; row-gap: 8px; }
+  .title-wrap { flex-basis: 120px; }
   .tools { flex-wrap: wrap; }
   /* Les .divider (groupes de la toolbar) peuvent se retrouver seuls en tête/fin
      de ligne au retour à la ligne — masqués plutôt que de risquer un trait
      orphelin. */
   .tools .divider { display: none; }
-  .content { --pad-top: 28px; padding: var(--pad-top) 36px 110px; }
+  .content { padding: 28px 36px 110px; }
+  body.pupitre-follower .follower-next:not([hidden]) { padding-inline: 36px; }
   .content.two-col { padding: 28px 32px 100px; }
   /* Accompagnement batterie : ses boutons en plus dépassent la largeur portrait */
   .livebar { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
@@ -2564,7 +2577,19 @@ p.curve-cap { margin-bottom: 8px; }
   .card .body { justify-content: center; padding: 8px 14px 8px; }
   .card .t { -webkit-line-clamp: 2; }
   .card .tg { margin-top: 0; padding-top: 2px; }
-  .content { --pad-top: 20px; padding: var(--pad-top) 16px 110px; font-size: 18px; }
+  .content { padding: 20px 16px 110px; font-size: 18px; }
+  body.pupitre-follower .follower-next:not([hidden]) { padding-inline: 16px; gap: 10px; }
+  .tools .follower-leave span { display: none; } /* « Quitter » suffit, l'état est à côté */
+  body.pupitre-follower .tools { flex: 1 1 100%; flex-wrap: nowrap; }
+  body.pupitre-follower .tools .follower-state { flex: 1; min-width: 0; }
+  /* Fenêtre du meneur : le code, puis qui suit, puis les boutons, tous entiers. */
+  .stand-dialog[open] { flex-direction: column; gap: 18px; padding: 18px; }
+  .pupitre-qr { width: min(100%, 100dvh - 420px, 300px); min-width: 180px; align-self: center; }
+  .stands { gap: 8px; }
+  .stand { width: 44px; height: 44px; }
+  .stand .picto { width: 24px; height: 24px; }
+  .stand-dialog .dialog-actions { flex-wrap: wrap; }
+  .stand-dialog .dialog-actions .btn { flex: 1 1 40%; justify-content: center; margin: 0; }
   .tap { font-size: 26px; }
   .tap.l { padding-left: 3px; }
   .tap.r { padding-right: 3px; }
@@ -2599,15 +2624,6 @@ p.curve-cap { margin-bottom: 8px; }
   }
   .lb-slider { width: 70px; }
   .panel { right: 8px; left: 8px; bottom: 76px; width: auto; }
-  .metro-pop {
-    left: 50%; right: auto;
-    transform: translateX(-50%);
-    /* override de metroIn (qui embarque le -80px desktop) par la variante centrée */
-    animation-name: metroInMobile;
-    min-width: min(280px, calc(100vw - 24px));
-  }
-  /* D (audit) : même override pour la sortie (metroOut embarque aussi le -80px desktop) */
-  .metro-pop.closing { animation-name: metroOutMobile; }
   .chord-diagrams-bar { padding: 8px 14px; }
   .dialog { padding: 18px; }
   .pane textarea, .page { height: clamp(140px, (100dvh - 490px) / 2, 420px); }
@@ -2706,27 +2722,23 @@ html.vt-page::view-transition-new(reader-sheet) {
 
 /* ---------- Item 5 : rail de progression scroll-driven (vue lecteur) ----------
    Renfort VISUEL redondant avec le scroll réel — aria-hidden, jamais
-   role=progressbar (inonderait le lecteur d'écran à chaque frame). Natif via
-   animation-timeline: scroll(nearest) quand supporté (zéro JS) ; repli
+   role=progressbar (inonderait le lecteur d'écran à chaque frame). Natif via une
+   scroll-timeline nommée, que le rail lit depuis le dehors de la grille ; repli
    --scroll-pct sinon (cf. bindAllEvents, app.js). */
+.reader-body { timeline-scope: --page; }
+.reader-body > .content { scroll-timeline: --page block; }
+.reader-body > .content.two-col { scroll-timeline-axis: inline; } /* les pages tournent à l'horizontale */
 .reader-rail {
-  /* top négatif : sticky se cale sous le padding de .content, donc en pleine page.
-     Le rail rayait un vers dès que le morceau défilait ; il se range au bord. */
-  position: sticky; top: calc(-1 * var(--pad-top)); z-index: 2; height: 3px; margin-bottom: var(--s-4);
+  position: absolute; z-index: 4; top: 0; left: 0; right: 0; height: 3px; pointer-events: none;
   background: var(--bg-2); box-shadow: var(--sh-deboss);
-  /* column-span:all — #reader-content passe en column-count:2 en mode 2col ;
-     sans ça le rail (enfant direct, toujours "in-flow" même sticky) serait
-     rétréci à la largeur d'UNE colonne au lieu de traverser toute la largeur. */
-  column-span: all;
 }
+.with-conductor .reader-rail { right: var(--conductor-w, 0px); }
 .reader-rail-fill {
   height: 100%; width: 100%; transform-origin: left center; transform: scaleX(0);
   background: linear-gradient(90deg, var(--accent-strong), var(--accent));
   animation: readerRailProgress linear forwards;
-  animation-timeline: scroll(nearest);
+  animation-timeline: --page;
 }
-/* Mode 2 colonnes : le défilement est HORIZONTAL (overflow-x), l'axe du timeline suit. */
-.content.two-col .reader-rail-fill { animation-timeline: scroll(nearest inline); }
 @keyframes readerRailProgress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .no-scroll-timeline .reader-rail-fill { animation: none; transform: scaleX(var(--scroll-pct, 0)); }
 
@@ -2883,7 +2895,8 @@ html.vt-page::view-transition-new(reader-sheet) {
    Tout revient dès que la classe body tombe (sortie de concert). */
 body.concert-live #btn-edit-song,
 body.concert-live #btn-pupitre,
-body.concert-live #btn-twocol { display: none; }
+body.concert-live #btn-twocol,
+body.concert-live #btn-scroll + .divider { display: none; }
 /* Exception : une liaison coupée doit se voir pendant le concert. Témoin posé sous la
    barre, hors du flux : dans la barre, il décalait Transpose et Scroll sous le doigt. */
 body.concert-live #btn-pupitre.pupitre-offline {
@@ -3430,6 +3443,8 @@ body:not(.concert-live) .picker-item.taken {
 @media (forced-colors: active) {
   .capo span.on { outline: 2px solid CanvasText; outline-offset: -2px; }
   #btn-pupitre.active { outline: 2px solid CanvasText; }
+  .pupitre-qr { forced-color-adjust: none; } /* un code clair sur fond noir ne se lit pas partout */
+  .metro-beats .on { background: Highlight; forced-color-adjust: none; }
   .box.on { outline: 2px solid CanvasText; }
   .chip[aria-pressed="true"], .view-switch [aria-pressed="true"] { outline: 2px solid CanvasText; outline-offset: -2px; }
   .chip:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
@@ -3458,7 +3473,7 @@ body:not(.concert-live) .picker-item.taken {
 @media print {
   body::before, body::after,
   .toolbar .btn, .tools, .livebar, .tap, .panel, .page-nav, .conductor,
-  .metro-pop, .chord-diagrams-bar, .chord-popup, .alpha, .follower-banner, .toast,
+  .metro-pop, .chord-diagrams-bar, .chord-popup, .alpha, .follower-banner, .follower-next, .toast,
   .dialog, .dialog::backdrop,
   .reader-rail, .topbar, .set-actions, .set-kicker, .set-curve, .add-row, .row-actions, .row-more,
   .sidebar, .set-sidebar { display: none !important; }

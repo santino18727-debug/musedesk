@@ -2,7 +2,7 @@
 // lettrines, planches de l'Index. Fonctions pures : aucun DOM, aucune base,
 // aucun effet de bord à l'import. Les couleurs des tonalités vivent dans
 // styles.css ([data-fifth]) : ici, on ne connaît que leur place dans le cycle.
-import { foldText } from './parser.js?v=46';
+import { foldText } from './parser.js?v=47';
 
 // ---- Tonalités --------------------------------------------------------------
 
