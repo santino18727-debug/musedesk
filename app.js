@@ -1,21 +1,21 @@
 // app.js — Orchestration complète de MuseDesk
 // Vanilla ES6 modules, aucune dépendance externe.
 // ---------------------------------------------------------------------------
-import * as db from './db.js?v=41';
-import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=41';
-import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=41';
-import { LocalFolderProvider } from './fsprovider.js?v=41';
-import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=41';
-import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=41';
-import * as live from './live.js?v=41';
-import { CHORD_DICT, barreSpan } from './chords.js?v=41';
+import * as db from './db.js?v=42';
+import { renderSongHTML, detectKey, transposeChord, parseSong, isChord } from './parser.js?v=42';
+import { initSync, syncNow, GoogleDriveProvider, isSyncEnabled, getProvider } from './sync.js?v=42';
+import { LocalFolderProvider } from './fsprovider.js?v=42';
+import { GOOGLE_CLIENT_ID, GETSONGBPM_API_KEY } from './config.js?v=42';
+import { extractChordSheetFromPDF, titleFromFilename } from './pdfimport.js?v=42';
+import * as live from './live.js?v=42';
+import { findChord, barreSpan } from './chords.js?v=42';
 import { DRUM_STYLES, normalizeDrums, normalizeBpm, bpmFromTaps, generateBar, pickSample, beatsPerBar, KIT_SAMPLES,
-  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=41';
-import { createDrumPlayer } from './drumplayer.js?v=41';
-import { parseMidi, buildDrumTrack } from './midi.js?v=41';
-import { findMidi } from './midisearch.js?v=41';
-import { fetchSongBpm } from './getsongbpm.js?v=41';
-import { fetchReccoBpm } from './reccobeats.js?v=41';
+  estimateSongBars, introFromElapsed, scrollProgress, endingBar, improviseBar } from './drums.js?v=42';
+import { createDrumPlayer } from './drumplayer.js?v=42';
+import { parseMidi, buildDrumTrack } from './midi.js?v=42';
+import { findMidi } from './midisearch.js?v=42';
+import { fetchSongBpm } from './getsongbpm.js?v=42';
+import { fetchReccoBpm } from './reccobeats.js?v=42';
 
 // ============================================================
 // ÉTAT APPLICATIF
@@ -3193,7 +3193,8 @@ function buildChordSVG(name, data) {
   let startFret = 1;
   if (validFrets.length > 0) {
     const minF = Math.min(...validFrets);
-    startFret = minF <= 3 ? 1 : minF;
+    // Depuis le sillet tant que tout y tient ; sinon on part du premier doigt.
+    startFret = Math.max(...validFrets) <= rows ? 1 : minF;
   }
 
   const cw = (W - PL - PR) / (cols - 1); // espacement inter-cordes
@@ -3286,7 +3287,7 @@ function getDistinctChords() {
 
 // Une case de diagramme (bande du bas et colonne du Conducteur)
 function chordDiagramItem(chord) {
-  const data = CHORD_DICT[chord];
+  const data = findChord(chord);
   const wrap = document.createElement('div');
   wrap.className = 'chord-diagram-item';
   wrap.innerHTML = data
@@ -3329,7 +3330,7 @@ function showChordPopup(chordName, anchorEl) {
   // animée ici — hideChordPopup() (animée) reste le chemin du toggle/clic-ailleurs.
   if (_chordPopupEl) { _chordPopupEl.remove(); _chordPopupEl = null; }
   const root = chordName.split('/')[0];
-  const data = CHORD_DICT[root];
+  const data = findChord(root);
   const pop = document.createElement('div');
   pop.className = 'chord-popup';
   pop.innerHTML = data
