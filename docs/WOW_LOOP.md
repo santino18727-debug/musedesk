@@ -445,6 +445,8 @@ lit d'un coup d'œil. `?v=47` / `CACHE musedesk-v53`.
   (`fitSnapshot`).
 - La grille du suiveur se redessinait à chaque cran de défilement.
 - Régler le tempo puis passer au morceau suivant dans la seconde perdait le réglage (`flushBpm`).
+- Régler le ton d'un morceau pendant l'envoi du programme : le réglage passait pour parti et « Ensuite »
+  gardait l'ancien. L'état part désormais avant le programme, le morceau suivant n'attend plus.
 - Entre 900 et 1100 px, et en portrait pendant un concert, le Lecteur n'avait plus de titre : ses
   boutons lui prenaient toute la place. Ils ont leur ligne, et la grille ne saute plus avec eux.
 

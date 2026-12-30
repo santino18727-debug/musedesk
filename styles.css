@@ -2055,6 +2055,12 @@ p.curve-cap { margin-bottom: 8px; }
 }
 .metro-beats .on { background: var(--chord); border-color: var(--chord); }
 .metro-beats .on:first-child { background: var(--accent); border-color: var(--accent); }
+/* Téléphone couché avec batterie : la barre du bas prend deux rangées, la bulle se tasse. */
+@media (max-height: 400px) {
+  .metro-pop { padding-block: 10px; }
+  .metro-bpm-display { font-size: 44px; }
+  .metro-beats { margin: 8px 0; }
+}
 .metro-controls {
   display: flex;
   gap: 8px;
@@ -2511,6 +2517,9 @@ p.curve-cap { margin-bottom: 8px; }
 @media (max-width: 900px) {
   .title-wrap { flex-basis: 120px; }
   .tools { flex-wrap: wrap; }
+  /* Les commandes passent sous le titre, qui n'avait plus de place en concert. Chez le suiveur
+     elles restent à côté. */
+  body:not(.pupitre-follower) .tools { flex-basis: 100%; }
   /* Les .divider (groupes de la toolbar) peuvent se retrouver seuls en tête/fin
      de ligne au retour à la ligne — masqués plutôt que de risquer un trait
      orphelin. */
@@ -2537,13 +2546,17 @@ p.curve-cap { margin-bottom: 8px; }
   .song-info .dots { display: none; }
 }
 
-/* Tablette en portrait : les commandes passent sous le titre, qui n'avait plus de place en
-   concert. Chez le suiveur elles restent à côté, et l'état se plie sur deux lignes : la
-   grille ne bouge pas quand la liaison tombe. */
+/* Tablette en portrait. Suiveur : l'état se plie sur deux lignes, la grille ne bouge pas
+   quand la liaison tombe. */
 @media (min-width: 701px) and (max-width: 900px) {
-  body:not(.pupitre-follower) .tools { flex-basis: 100%; }
   .tools .follower-leave span { display: none; }
   body.pupitre-follower .tools .follower-state { max-width: 150px; }
+}
+/* Les commandes tiennent sur une rangée quel que soit le libellé : « En direct » qui devient
+   « En direct · 1 » en ouvrait une seconde et poussait la grille. */
+@media (min-width: 740px) and (max-width: 820px) {
+  body:not(.concert-live):not(.pupitre-follower) .tools { gap: 4px; }
+  body:not(.concert-live):not(.pupitre-follower) .tools .btn { padding-inline: 10px; }
 }
 
 /* Mobile / tablette portrait étroite */
@@ -2653,13 +2666,18 @@ p.curve-cap { margin-bottom: 8px; }
   .drum-num-end { margin-left: 0; }
 }
 /* Téléphone étroit : « Morceaux en » et sa plaque tiennent d'un trait. */
-/* Fenêtre du meneur sur téléphone : couché, le code garde sa place à gauche ; debout, la
-   consigne s'efface avant les boutons. */
-@media (max-width: 700px) and (max-height: 640px) { .stand-dialog .lede { display: none; } }
+/* Fenêtre du meneur sur téléphone : la consigne s'efface avant les boutons ; couché, le code
+   garde sa place à gauche. */
+@media (max-width: 960px) and (max-height: 670px) {
+  .stand-dialog .lede { display: none; }
+  .stand-dialog .dialog-actions { padding-top: 12px; }
+}
 @media (max-width: 700px) and (orientation: landscape) {
   .stand-dialog[open] { flex-direction: row; gap: 20px; }
   .pupitre-qr { width: min(100dvh - 76px, 44vw); min-width: 0; align-self: flex-start; position: sticky; top: 0; }
 }
+/* Téléphone étroit en concert : la flèche seule, sa place va au titre. */
+@media (max-width: 480px) { #btn-back span { display: none; } }
 @media (max-width: 380px) {
   body.pupitre-follower .tools { gap: 6px; }
   body.pupitre-follower .tools .btn { padding-inline: 10px; }
@@ -2930,8 +2948,8 @@ body.concert-live #btn-scroll + .divider { display: none; }
    barre, hors du flux : dans la barre, il décalait Transpose et Scroll sous le doigt. */
 body.concert-live #btn-pupitre.pupitre-offline {
   display: inline-flex; pointer-events: none;
-  position: absolute; top: calc(100% + 4px); right: var(--s-3);
-  padding-block: 2px; /* tient dans la marge du haut : la première ligne reste lisible */
+  position: absolute; top: calc(100% - 4px); right: var(--s-3);
+  padding-block: 2px; /* à cheval sur le bas de la barre : la première ligne reste lisible */
   background: linear-gradient(var(--danger-tint), var(--danger-tint)), var(--bg-1);
 }
 

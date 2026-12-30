@@ -648,7 +648,10 @@ function followPosition() {
   const box = $('#follower-next');
   box.hidden = at < 0 || ids.length < 2;
   const next = ids.slice(at + 1).map((id) => pupitre.memSongs[id]).find(Boolean);
-  if (!next) { box.innerHTML = '<span class="nx-label">Dernier morceau du programme</span>'; return; }
+  if (!next) { // la suite d'un gros programme peut être encore en route
+    box.innerHTML = `<span class="nx-label">${at < ids.length - 1 ? 'Ensuite, un autre morceau' : 'Dernier morceau du programme'}</span>`;
+    return;
+  }
   const { semitones = 0, capo = 0 } = (pupitre.memSetlist.overrides || {})[next.id] || {};
   const key = keyOf(next.content);
   box.innerHTML = `<span class="nx-label">Ensuite</span>
@@ -1367,7 +1370,10 @@ function showLinePage(rc, { first, scrollPct }) {
 }
 function pushLiveStateNow() {
   if (!(pupitre.active && pupitre.role === 'leader')) return;
-  if (!needsSnapshot()) { live.pushState(currentLiveState()); return; }
+  // L'état d'abord si les pupitres ont ce morceau : relire tout le programme prend du temps.
+  const needs = needsSnapshot();
+  if (!needs || (pupitre.shared && !songChanged(pupitre.shared.songs[state.current.id]))) live.pushState(currentLiveState());
+  if (!needs) return;
   // Un seul envoi à la fois : ouvrir un morceau pousse l'état plusieurs fois de suite.
   if (pupitre._sharing) return;
   pupitre._sharing = true;
@@ -1420,14 +1426,22 @@ function fitSnapshot(snap) {
   return { setlist, songs, from: state.current.id };
 }
 async function shareSnapshot() {
+  // Le programme tel que la mémoire le connaît : c'est elle que needsSnapshot relit. Relevé
+  // avant la lecture : un réglage fait pendant l'envoi passait pour parti.
+  const known = structuredClone(state.setlists.find((s) => s.id === state.currentSetlistId));
   let snap = await buildCurrentSnapshot();
   if (!snap || pupitre.role !== 'leader') return;
   // Le contenu affiché fait foi : la base peut n'avoir pas encore la dernière retouche.
   if (state.current && snap.songs[state.current.id]) snap.songs[state.current.id] = state.current;
   snap = fitSnapshot(snap);
-  // Le programme tel que la mémoire le connaît : c'est elle que needsSnapshot relit.
-  const { songIds, overrides } = state.setlists.find((s) => s.id === snap.setlist.id) || snap.setlist;
-  pupitre.shared = { ...snap, plan: structuredClone({ songIds, overrides }) };
+  pupitre.shared = { ...snap, plan: known?.id === snap.setlist.id ? known : snap.setlist };
+  // À lui seul au-dessus de la limite : le dire, et le noter comme parti, sinon chaque cran
+  // de défilement renverrait un programme vide.
+  const { current } = state;
+  if (current && snap.setlist.songIds.includes(current.id) && !snap.songs[current.id]) {
+    pupitre.shared.songs = { ...snap.songs, [current.id]: current };
+    showToast('Morceau trop long pour les pupitres : ils gardent le précédent.');
+  }
   live.pushSnapshot(snap);
   showPupitreState();
 }
