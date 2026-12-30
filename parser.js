@@ -217,6 +217,18 @@ export function detectKey(raw) {
   return best;
 }
 
+// Ce que l'app a compris d'une grille : accords différents, parties titrées, tonalité.
+export function sheetSummary(raw) {
+  const chords = new Set();
+  let parts = 0;
+  for (const item of parseSong(raw)) {
+    if (item.type === 'section') parts += 1;
+    if (item.type !== 'line') continue;
+    for (const { chord } of item.segments) if (chord && isChord(chord) && !/^N\.?C/.test(chord)) chords.add(chord);
+  }
+  return { chords: chords.size, parts, key: detectKey(raw) };
+}
+
 // --- Rendu d'une liste de segments ------------------------------------------
 // Un segment = un accord + tout le texte jusqu'à l'accord suivant. Rendu tel
 // quel (un seul bloc insécable), le retour à la ligne tombait SUR l'accord, donc

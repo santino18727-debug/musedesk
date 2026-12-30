@@ -107,11 +107,16 @@ export function titleFromFilename(name) {
   return { artist: '', title: clean };
 }
 
-// API principale : File PDF → { title, text }. Lève une erreur explicite si vide.
-export async function extractChordSheetFromPDF(file) {
-  const buf = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+// PDF.js parle anglais. Ses deux erreurs courantes sont dites en clair ; les autres
+// renvoient à la seule issue utile.
+export function pdfErrorText(err) {
+  if (err?.name === 'PasswordException') return 'Ce PDF est protégé par un mot de passe. Enregistre-le sans protection, ou colle la grille.';
+  if (err?.name === 'InvalidPDFException') return "Ce fichier est abîmé, ou n'est pas un PDF. Colle la grille.";
+  return "Ce PDF n'a pas pu être lu. Colle la grille.";
+}
 
+async function readPages(file) {
+  const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
   const pages = [];
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
@@ -119,13 +124,18 @@ export async function extractChordSheetFromPDF(file) {
     const txt = pageItemsToText(tc.items);
     if (txt.trim()) pages.push(txt);
   }
+  return pages;
+}
+
+// API principale : File PDF → { title, text }. Lève une erreur en français, prête à montrer.
+export async function extractChordSheetFromPDF(file) {
+  let pages;
+  try { pages = await readPages(file); }
+  catch (err) { throw new Error(pdfErrorText(err), { cause: err }); }
 
   const text = pages.join('\n\n');
   if (!text.trim()) {
-    throw new Error(
-      'Aucun texte extractible — ce PDF est probablement scanné (image). ' +
-      'Exporte-le en PDF *texte* (ou colle la grille manuellement).'
-    );
+    throw new Error("Ce PDF est une image : il n'y a pas de texte à prendre. Colle la grille.");
   }
   const { artist, title } = titleFromFilename(file.name);
   return { artist, title, text };

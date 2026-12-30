@@ -98,7 +98,7 @@ La synchro est **désactivée par défaut**. L'app reste 100% locale sans aucune
    export const GOOGLE_CLIENT_ID = 'TON_CLIENT_ID.apps.googleusercontent.com';
    ```
 
-5. **Lance l'app** → menu "Réglages" → bouton "Connecter Drive" → fenêtre Google → autorise.
+5. **Lance l'app** → « Réglages » → bloc « Google Drive » (il n'apparaît qu'une fois le Client ID posé) → « Se connecter » → fenêtre Google → autorise.
 
 ### Comportement
 

@@ -7,6 +7,7 @@ import {
   detectKey,
   renderSongHTML,
   foldText,
+  sheetSummary,
 } from './parser.js';
 
 describe('parser.js tests', () => {
@@ -312,4 +313,14 @@ Speaking [C]words of wisdom, [G]let it [F]be [C]
       assert.strictEqual(foldText(undefined), '');
     });
   });
+});
+
+test('sheetSummary compte les accords differents et les parties titrees', () => {
+  const raw = '[Verse 1]\nAm   C   Am\nLa la la la\n\n[Chorus]\n[F]La [G]la [Am]la\nN.C.\n';
+  assert.deepStrictEqual(sheetSummary(raw), { chords: 4, parts: 2, key: 'Am' });
+});
+
+test('sheetSummary : des paroles seules, ou rien, ne donnent aucun accord', () => {
+  assert.deepStrictEqual(sheetSummary('Il etait une fois\nune chanson'), { chords: 0, parts: 0, key: '' });
+  assert.deepStrictEqual(sheetSummary(''), { chords: 0, parts: 0, key: '' });
 });
