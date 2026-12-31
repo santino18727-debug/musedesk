@@ -18,6 +18,9 @@
 // ============================================================
 
 const SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+// Hauteur d'une fondamentale, en demi-tons depuis do : ('G', 'b') -> 6.
+export const rootPitch = (letter, accidental) =>
+  SEMITONE[letter] + (accidental === '#' ? 1 : accidental === 'b' ? -1 : 0);
 const STRINGS = [SEMITONE.E, SEMITONE.A, SEMITONE.D]; // cordes portant la fondamentale
 
 // Écritures équivalentes -> qualité canonique (les clés de SHAPES).
@@ -106,7 +109,7 @@ function lookup(name) {
   if (Object.hasOwn(OPEN, canonical)) return { frets: OPEN[canonical] };
   if (Object.hasOwn(OPEN_BARRE, canonical)) return OPEN_BARRE[canonical];
 
-  const root = SEMITONE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+  const root = rootPitch(m[1], m[2]);
   // Parmi les formes possibles, la plus proche du sillet.
   let best = null;
   for (const shape of SHAPES[quality]) {

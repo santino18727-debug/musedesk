@@ -121,3 +121,44 @@ test('une session rouverte ne recupere pas l attente de la precedente', () => {
   mock.timers.tick(1500);
   assert.equal(sockets.length, before + 1);
 });
+
+test('un refus du relais est definitif : le motif est dit, et rien ne se reconnecte', () => {
+  for (const [close, code] of [[1009, 'payload-too-large'], [1008, 'ws-policy-1008']]) {
+    const errors = [];
+    start(); live.close();
+    states = [];
+    live.createSession({ onStatus: (s) => states.push(s), onError: (e) => errors.push(e) }).catch(() => {});
+    connect();
+    const before = sockets.length;
+    last().drop(close);
+    mock.timers.tick(60_000);
+    assert.equal(states.at(-1), 'offline');
+    assert.deepEqual(errors, [code]);
+    assert.ok(live.isRefusal(code));
+    assert.equal(sockets.length, before);
+    live.close();
+  }
+  assert.equal(live.isRefusal('relay-not-configured'), false);
+});
+
+const programme = (...ids) => ({
+  setlist: { id: 's', songIds: ids },
+  songs: Object.fromEntries(ids.map((id) => [id, { id, content: 'x'.repeat(100) }])),
+});
+
+test('un programme qui tient part tel quel', () => {
+  const snap = programme('a', 'b');
+  assert.equal(live.fitSnapshot(snap, 'a'), snap);
+});
+
+test('trop gros : l ordre entier, les grilles a partir du morceau affiche, puis en remontant', () => {
+  const snap = programme('a', 'b', 'c', 'd');
+  const { setlist, songs, from } = live.fitSnapshot(snap, 'c', 480);
+  assert.deepEqual(setlist.songIds, ['a', 'b', 'c', 'd']);
+  assert.deepEqual(Object.keys(songs), ['c', 'd', 'b']);
+  assert.equal(from, 'c');
+});
+
+test('un morceau trop long a lui seul ne part pas', () => {
+  assert.deepEqual(live.fitSnapshot(programme('a'), 'a', 100).songs, {});
+});

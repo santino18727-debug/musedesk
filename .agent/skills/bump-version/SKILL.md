@@ -24,7 +24,7 @@ Ils sont **indépendants** et n'ont pas la même valeur. Ne les confonds pas.
 
 | Compteur | Où | Rôle |
 |---|---|---|
-| `?v=N` | Dans les imports, sur 9 fichiers | Cache-busting des modules ES |
+| `?v=N` | Dans les imports, sur plusieurs fichiers | Cache-busting des modules ES |
 | `musedesk-vNN` | `const CACHE` en tête de `sw.js` | Invalidation du cache du service worker |
 
 Au moment où cette skill a été écrite : `?v=25` et `musedesk-v31`.
@@ -37,9 +37,11 @@ Au moment où cette skill a été écrite : `?v=25` et `musedesk-v31`.
    grep -n "const CACHE" sw.js
    ```
 
-2. Incrémenter `?v=` **de 1, partout à la fois**, dans ces 9 fichiers :
-   `index.html`, `app.js`, `sync.js`, `fsprovider.js`, `live.js`, `db.js`, `parser.js`,
-   `pdfimport.js`, `sw.js`.
+2. Incrémenter `?v=` **de 1, partout à la fois** : `index.html` et tous les modules `.js` de
+   la racine qui portent un `?v=`, sauf les tests.
+   ```bash
+   grep -l '?v=' index.html *.js | grep -v '\.test\.js'
+   ```
 
 3. Incrémenter `CACHE` dans `sw.js`, de 1 également — mais sur **sa propre** numérotation.
 

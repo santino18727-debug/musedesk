@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sameCopy, readable } from './sync.js';
+import { sameCopy, readable, newerThan, syncErrorText, libraryFile, GoogleDriveProvider } from './sync.js';
+import { LocalFolderProvider } from './fsprovider.js';
 
 const at = (id, updatedAt) => ({ id, updatedAt });
 const EMPTY = { songs: [], setlists: [] };
@@ -34,4 +35,57 @@ test('un identifiant en double garde sa version la plus recente, dans les deux o
   const recent = { id: 'a', title: 'Recente', updatedAt: '2026-12-20' };
   assert.deepEqual(readable([recent, old], 'song').map((s) => s.title), ['Recente']);
   assert.deepEqual(readable([old, recent], 'song').map((s) => s.title), ['Recente']);
+});
+
+test('la copie n apporte que ce qui manque ici ou est plus recent, suppressions comprises', () => {
+  const local = [at('a', '2026-12-10'), { ...at('b', '2026-12-10'), deleted: true }, at('c', '2026-12-10'), at('d')];
+  const remote = [at('a', '2026-12-10'), at('b', '2026-12-01'), { ...at('c', '2026-12-11'), deleted: true }, at('d', '2026-12-01'), at('e')];
+  assert.deepEqual(newerThan(local, remote).map((r) => r.id), ['c', 'd', 'e']);
+  assert.deepEqual(newerThan(local, []), []);
+});
+
+test('les erreurs du navigateur sont dites en francais, les notres passent telles quelles', () => {
+  const said = (name) => syncErrorText(new DOMException('in english', name));
+  assert.match(said('NotFoundError'), /supprim/);
+  assert.match(said('NotAllowedError'), /refus/);
+  assert.match(said('QuotaExceededError'), /place/);
+  assert.match(said('InvalidStateError'), /illisible/);
+  assert.match(syncErrorText(new TypeError('Failed to fetch')), /seau/);
+  assert.match(syncErrorText(undefined), /illisible/);
+  assert.equal(syncErrorText(new Error('ce fichier est abîmé.')), 'ce fichier est abîmé.');
+});
+
+const linkedFile = (text) => {
+  const provider = new LocalFolderProvider();
+  provider._handle = { getFile: async () => ({ text: async () => text }) };
+  return provider.pull();
+};
+
+test('le fichier lie : vide, il est neuf ; ecrit par MuseDesk, il se relit', async () => {
+  assert.deepEqual(await linkedFile('  '), EMPTY);
+  const songs = [{ id: 'a', title: 'Creep', updatedAt: '2026-12-10' }];
+  assert.deepEqual(await linkedFile(JSON.stringify(libraryFile({ songs, setlists: [] }))), { songs, setlists: [] });
+});
+
+test('le fichier lie : abime ou etranger, il est refuse plutot qu ecrase', async () => {
+  const dated = (more) => JSON.stringify({ exportedAt: '2026-12-10', songs: [], setlists: [], ...more });
+  for (const text of ['{abime', 'null', '{"songs":[]}', '{"songs":[],"setlists":[]}', dated({ songs: 'x' }), dated({ songs: [{ nom: 'sans id' }] })]) {
+    await assert.rejects(linkedFile(text), /copie de MuseDesk/, text);
+  }
+});
+
+test('une copie Google Drive abimee arrete la synchro au lieu de passer pour vide', async (t) => {
+  const drive = new GoogleDriveProvider({ clientId: 'test' });
+  drive._token = 'jeton-de-test';
+  const pull = (text) => {
+    t.mock.method(globalThis, 'fetch', async (url) => (
+      url.includes('alt=media') ? new Response(text) : Response.json({ files: [{ id: 'f' }] })
+    ));
+    return drive.pull();
+  };
+  const copy = { version: 1, songs: [at('a', '2026-12-10')], setlists: [], exportedAt: '2026-12-10' };
+  assert.deepEqual(await pull(JSON.stringify(copy)), { songs: copy.songs, setlists: [] });
+  assert.deepEqual(await pull(''), EMPTY); // creation interrompue
+  await assert.rejects(pull(JSON.stringify(copy).slice(0, 40)), /abîmée/);
+  await assert.rejects(pull('null'), /abîmée/);
 });

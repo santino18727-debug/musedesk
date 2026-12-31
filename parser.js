@@ -174,19 +174,21 @@ export function transposeChord(chord, semitones) {
   });
 }
 
-// --- Détection de la tonalité (premier accord rencontré) --------------------
-export function detectKey(raw) {
-  const items = parseSong(raw);
-  // Fondamentales (+ qualité mineure) dans l'ordre d'apparition.
-  const roots = [];
+// Les accords reconnus d'une grille déjà lue, dans l'ordre, répétitions comprises.
+export function* chordsIn(items) {
   for (const item of items) {
     if (item.type !== 'line') continue;
-    for (const seg of item.segments) {
-      if (seg.chord && isChord(seg.chord)) {
-        const m = seg.chord.match(/^([A-G][#b]?)(m(?!aj|in))?/);
-        roots.push(m ? m[1] + (m[2] || '') : seg.chord);
-      }
-    }
+    for (const { chord } of item.segments) if (isChord(chord)) yield chord;
+  }
+}
+
+// --- Détection de la tonalité (premier accord rencontré) --------------------
+export function detectKey(raw) {
+  // Fondamentales (+ qualité mineure) dans l'ordre d'apparition.
+  const roots = [];
+  for (const chord of chordsIn(parseSong(raw))) {
+    const m = chord.match(/^([A-G][#b]?)(m(?!aj|in))?/);
+    roots.push(m ? m[1] + (m[2] || '') : chord);
   }
   if (!roots.length) return '';
 
@@ -226,14 +228,12 @@ export function detectKey(raw) {
 
 // Ce que l'app a compris d'une grille : accords différents, parties titrées, tonalité.
 export function sheetSummary(raw) {
-  const chords = new Set();
-  let parts = 0;
-  for (const item of parseSong(raw)) {
-    if (item.type === 'section') parts += 1;
-    if (item.type !== 'line') continue;
-    for (const { chord } of item.segments) if (chord && isChord(chord) && !/^N\.?C/.test(chord)) chords.add(chord);
-  }
-  return { chords: chords.size, parts, key: detectKey(raw) };
+  const items = parseSong(raw);
+  return {
+    chords: new Set(chordsIn(items)).size,
+    parts: items.filter((item) => item.type === 'section').length,
+    key: detectKey(raw),
+  };
 }
 
 // --- Rendu d'une liste de segments ------------------------------------------

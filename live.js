@@ -1,4 +1,4 @@
-import { RELAY_WS_URL } from './config.js?v=47';
+import { RELAY_WS_URL } from './config.js?v=48';
 
 // live.js — Mode Pupitre : couche réseau WebSocket leader↔followers.
 // Aucun effet de bord à l'import. Ne touche ni au DOM ni à IndexedDB.
@@ -14,7 +14,6 @@ let _role = null;         // 'leader' | 'follower'
 let _token = null;
 let _handlers = {};
 let _lastSnapshot = null; // mémorisé pour re-push après reconnexion leader
-let _intentionalClose = false;
 let _reconnectDelay = 1000;          // back-off courant
 const RECONNECT_DELAYS = [1000, 2000, 5000, 10000];
 let _reconnectTimer = null;
@@ -89,7 +88,7 @@ function startPing() {
   // passerait inaperçue.
   ping();
   _pingTimer = setInterval(() => {
-    if (_pongPending && _pongSeen) { dropSocket(); connectionLost(); return; }
+    if (_pongPending && _pongSeen) { connectionLost(); return; }
     ping();
   }, PING_EVERY);
 }
@@ -111,8 +110,7 @@ function cancelWelcomeTimer() {
 // Remet à zéro le suivi de liaison (nouvelle session ou fermeture volontaire).
 function resetLink() {
   cancelReconnect();
-  cancelWelcomeTimer();
-  stopPing();
+  dropSocket();
   resetDelay();
   _wasLive = false;
   _failures = 0;
@@ -151,9 +149,11 @@ function resetDelay() {
 // Interne : abandonne la socket courante.
 // B2 : ses handlers sont neutralisés d'abord. `close()` est async : sans ça, son
 // `onclose` se déclenche après réassignation et replanifie une 2ᵉ reconnexion →
-// double socket + double timer + compteur peers faussé.
+// double socket + double timer + compteur peers faussé. Ses minuteries partent avec elle.
 // ---------------------------------------------------------------------------
 function dropSocket() {
+  stopPing();
+  cancelWelcomeTimer();
   if (!ws) return;
   ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
   try { ws.close(); } catch { /* ignore */ }
@@ -166,8 +166,7 @@ function dropSocket() {
 // première connexion, un seul échec reste « en cours ».
 // ---------------------------------------------------------------------------
 function connectionLost() {
-  stopPing();
-  cancelWelcomeTimer();
+  dropSocket();
   _failures += 1;
   _handlers.onStatus?.(_wasLive || _failures >= 2 ? 'offline' : 'connecting');
   cancelReconnect();
@@ -177,6 +176,11 @@ function connectionLost() {
   }, nextDelay());
 }
 
+// Refus définitifs du relais, sans reconnexion : 1009 = message trop gros, 1008 = policy
+// violation. Par opposition aux erreurs passagères d'une liaison qui va revenir.
+const REFUSALS = { 1009: 'payload-too-large', 1008: 'ws-policy-1008' };
+export const isRefusal = (code) => Object.values(REFUSALS).includes(code);
+
 // ---------------------------------------------------------------------------
 // Interne : ouvre la WS et câble les handlers.
 // Réutilisée pour la connexion initiale ET les reconnexions.
@@ -184,12 +188,11 @@ function connectionLost() {
 function openWs() {
   // B2/B3 : annuler tout timer de reconnexion en attente avant d'ouvrir.
   cancelReconnect();
-  cancelWelcomeTimer();
   dropSocket();
 
   ws = new WebSocket(RELAY_WS_URL);
   // Un relais éteint peut laisser la demande sans réponse pendant des minutes.
-  _welcomeTimer = setTimeout(() => { dropSocket(); connectionLost(); }, WELCOME_TIMEOUT);
+  _welcomeTimer = setTimeout(connectionLost, WELCOME_TIMEOUT);
 
   ws.onopen = () => {
     // Envoi du hello avec le rôle et le token courants
@@ -237,27 +240,15 @@ function openWs() {
     }
   };
 
-  // onerror est toujours suivi d'un onclose, qui décide de l'état à annoncer.
-  ws.onerror = null;
-
+  // Pas de onerror : il est toujours suivi d'un onclose, qui décide de l'état à annoncer.
   ws.onclose = (ev) => {
-    stopPing();
-    cancelWelcomeTimer();
-
-    if (_intentionalClose) return; // close() volontaire → pas de reconnexion
-
-    // 1009 = message trop gros, 1008 = policy violation → pas de reconnexion
-    if (ev.code === 1009) {
+    const refusal = REFUSALS[ev.code];
+    if (refusal) {
+      dropSocket();
       _handlers.onStatus?.('offline');
-      _handlers.onError?.('payload-too-large');
+      _handlers.onError?.(refusal);
       return;
     }
-    if (ev.code === 1008) {
-      _handlers.onStatus?.('offline');
-      _handlers.onError?.(`ws-policy-${ev.code}`);
-      return;
-    }
-
     connectionLost();
   };
 }
@@ -277,7 +268,6 @@ export function createSession(handlers = {}) {
   // B3 : repartir d'un état propre (un timer/ping d'une session précédente non
   // close()ée ne doit pas survivre avec les nouveaux role/token).
   resetLink();
-  _intentionalClose = false;
   _role = 'leader';
   _token = generateToken();
   _handlers = { ...handlers };
@@ -319,9 +309,27 @@ export function pushSnapshot({ setlist, songs }) {
   wsSend({ t: 'snapshot', setlist, songs });
 }
 
+const SNAPSHOT_MAX = 250_000; // au-delà de 256 Ko, le relais ferme la session (1009)
+const jsonSize = (o) => new Blob([JSON.stringify(o)]).size;
+// Programme trop gros : l'ordre entier, mais les grilles à partir du morceau affiché, tant
+// qu'il y a la place. `from` dit alors d'où l'on est parti.
+export function fitSnapshot(snap, currentId, max = SNAPSHOT_MAX) {
+  if (jsonSize(snap) <= max) return snap;
+  const { setlist } = snap;
+  const at = setlist.songIds.indexOf(currentId);
+  const songs = {};
+  let room = max - jsonSize({ setlist, songs });
+  for (const id of [...setlist.songIds.slice(at), ...setlist.songIds.slice(0, at).reverse()]) {
+    room -= jsonSize({ [id]: snap.songs[id] });
+    if (room < 0) break;
+    songs[id] = snap.songs[id];
+  }
+  return { setlist, songs, from: currentId };
+}
+
 // ---------------------------------------------------------------------------
 // 5. pushState(stateObj) — LEADER envoie l'état courant
-//    stateObj : { songId, idx, semitones, capo, scrollPct, twocol, font }
+//    stateObj : { songId, idx, semitones, capo, scrollPct, first, twocol, font }
 //    Pas de throttle ici — géré par l'appelant (app.js).
 // ---------------------------------------------------------------------------
 export function pushState(stateObj) {
@@ -342,7 +350,6 @@ export function joinSession(token, handlers = {}) {
 
   // B3 : repartir d'un état propre (cf. createSession).
   resetLink();
-  _intentionalClose = false;
   _role = 'follower';
   _token = token;
   _handlers = { ...handlers };
@@ -355,9 +362,7 @@ export function joinSession(token, handlers = {}) {
 // 7. close() — fermeture propre (supprime la reconnexion auto)
 // ---------------------------------------------------------------------------
 export function close() {
-  _intentionalClose = true;
   resetLink();
-  dropSocket();
   _role = null;
   _token = null;
   _handlers = {};
