@@ -421,6 +421,23 @@ export function updateSetlist(sl) {
   });
 }
 
+// Modifie une setlist telle qu'elle est en base, d'un seul trait : l'exemplaire affiché peut
+// dater d'avant une synchro ou une autre fenêtre, et le réécrire effaçait leur travail.
+// `change` rend false pour ne rien écrire.
+export function changeSetlist(id, change) {
+  return tx(STORE_SL, 'readwrite', (store) => {
+    const result = { value: null };
+    store.get(id).onsuccess = (e) => {
+      const sl = alive(e.target.result);
+      if (!sl || !change(sl)) return;
+      sl.updatedAt = new Date().toISOString();
+      store.put(sl);
+      result.value = sl;
+    };
+    return result;
+  });
+}
+
 export function deleteSetlist(id) {
   const now = new Date().toISOString();
   return tx(STORE_SL, 'readwrite', (store) => {

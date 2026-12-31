@@ -2352,7 +2352,9 @@ p.curve-cap { margin-bottom: 8px; }
   /* max-content : left:50% ne lui laissait que la moitié droite du téléphone. */
   width: max-content; max-width: calc(100vw - 32px);
 }
-.toast[popover] { top: auto; right: auto; margin: 0; overflow: visible; }
+/* Dans une fenêtre : en haut, et transparent aux appuis. En bas, il couvrait Enregistrer. */
+.toast[popover] { top: 24px; bottom: auto; right: auto; margin: 0; overflow: visible; pointer-events: none; }
+.toast[popover] .toast-action { pointer-events: auto; }
 .toast-action {
   font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
   background: none; border: none; color: var(--accent);
@@ -3495,6 +3497,9 @@ body:not(.concert-live) .picker-item.taken {
   /* Les fonds sautent : sans contour, la courbe perdait ses points. */
   .curve-pt::before { border: 2px solid CanvasText; }
   .curve-pt:not(.unknown)::before { background: CanvasText; forced-color-adjust: none; }
+  /* Sans fond, les tags se lisaient à travers Réglages, et la page à travers le tiroir. */
+  .sidebar, .set-sidebar, .sidebar-foot { background-color: Canvas; }
+  .sidebar-foot { border-top: 1px solid CanvasText; }
 }
 
 /* ============================================================
