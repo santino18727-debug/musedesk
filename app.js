@@ -73,7 +73,7 @@ function resetPupitre(role = null) {
     memSongs: null,       // {songId: song} en mémoire (follower, hors IndexedDB)
     memSetlist: null,     // setlist reçue (follower)
     lastState: null,      // dernière position reçue du meneur (follower)
-    leaderGone: false,    // meneur parti (follower) : survit à une coupure de NOTRE liaison
+    leader: 'waiting',    // le meneur, vu du suiveur : 'waiting' | 'live' | 'leader-gone'
     peers: 0,             // nb followers connectés (vu côté leader)
     joinUrl: null,        // P2 : lien de session mémorisé tant que le leader diffuse
                           //      (réaffiché à la réouverture SANS recréer de session)
@@ -351,8 +351,10 @@ function playBootSequence() {
   setTimeout(() => { veil.remove(); firstTitle?.classList.remove('boot-seal'); }, 1150);
 }
 
-function leaderIsBack() {
-  pupitre.leaderGone = false;
+// Notre liaison peut tenir, ou revenir, sans que le meneur soit là : c'est lui qui le prouve.
+function hearLeader() {
+  if (pupitre.leader === 'live') return;
+  pupitre.leader = 'live';
   showFollowerBanner('live');
 }
 // Détecte un lien #join=… et bascule l'app en mode follower (lecture seule).
@@ -364,19 +366,21 @@ async function maybeStartFollower() {
   showFollowerBanner('connecting');
   try {
     live.joinSession(token, {
-      // La liaison peut revenir sans que le meneur soit là.
-      onStatus: (st) => showFollowerBanner(st === 'live' && pupitre.leaderGone ? 'leader-gone' : st),
+      onStatus: (st) => {
+        if (st === 'offline' && pupitre.leader === 'live') pupitre.leader = 'waiting';
+        showFollowerBanner(st === 'live' ? pupitre.leader : st);
+      },
       onSnapshot: (setlist, songs) => {
         pupitre.memSetlist = setlist;
         pupitre.memSongs = songs || {};
         state.currentSetlistId = setlist ? setlist.id : null;
         refreshFollowedSong();
         // Le leader renvoie son snapshot en revenant : le suivi a repris. Celui que le relais
-        // rejoue à NOTRE retour arrive avant 'live', et ne prouve rien.
-        if (pupitre.followStatus === 'leader-gone') leaderIsBack();
+        // rejoue à NOTRE arrivée passe avant 'live', et ne prouve rien.
+        if (pupitre.followStatus === pupitre.leader) hearLeader();
       },
-      onState: (s) => { if (pupitre.leaderGone) leaderIsBack(); applyRemoteState(s); },
-      onLeaderGone: () => { pupitre.leaderGone = true; showFollowerBanner('leader-gone'); },
+      onState: (s) => { hearLeader(); applyRemoteState(s); },
+      onLeaderGone: () => { pupitre.leader = 'leader-gone'; showFollowerBanner('leader-gone'); },
       onError: (code) => showFollowerBanner('error:' + code),
     });
   } catch (err) {
@@ -483,8 +487,9 @@ function updatePupitrePeers(n) {
   // Vérifié en E2E contre le vrai relais : celui-ci rejoue le SNAPSHOT au
   // retardataire mais PAS le dernier state → il resterait bloqué à la position
   // par défaut jusqu'au prochain geste du leader. Quand un peer rejoint (n monte),
-  // on re-pousse la position courante pour le rattraper immédiatement.
-  if (n > prev) pushLiveStateNow();
+  // on re-pousse la position courante pour le rattraper immédiatement. Lecteur fermé, un
+  // état sans morceau lui dit seulement que le meneur est là.
+  if (n > prev) { if (state.current) pushLiveStateNow(); else live.pushState({ songId: null }); }
 }
 // F4 — reflète l'état de diffusion sur le bouton toolbar (classe .active + compteur peers).
 function updateBtnPupitreIndicator() {
@@ -620,6 +625,7 @@ function translateLiveError(code) {
 function showFollowerBanner(status) {
   const [tone, label] = {
     connecting: ['', 'Connexion au pupitre…'],
+    waiting: ['', 'En attente du pupitre…'],
     live: ['live', 'Tu suis le pupitre'],
     offline: ['cut', 'Liaison coupée, nouvel essai…'],
     'leader-gone': ['cut', 'Le pupitre s’est arrêté'],
@@ -2306,8 +2312,10 @@ async function renderSetlistDetail({ animate = true } = {}) {
   // Supprimer, où une seconde Entrée effacerait la setlist suivante.
   const held = document.activeElement;
   const heldId = detail.contains(held) && held.id !== 'btn-delete-setlist' ? held.id : '';
-  // Les boutons des lignes n'ont pas d'id : c'est leur morceau qui les désigne.
-  const heldSong = detail.contains(held) && held.closest('.song-row')?.dataset.songId;
+  // Les boutons des lignes n'ont pas d'id : c'est leur morceau qui les désigne. Pas dans une
+  // autre setlist, montrée parce que la sienne a disparu : Entrée y retirerait un morceau.
+  const heldSong = detail.dataset.setlistId === sl.id && detail.contains(held) && held.closest('.song-row')?.dataset.songId;
+  detail.dataset.setlistId = sl.id;
   const heldPart = heldSong && (held.dataset.dir ? `.row-move[data-dir="${held.dataset.dir}"]`
     : ['.row-x', '.row-more', '.song-info'].find((part) => held.matches(part)));
   // Vidage juste avant le rendu (après l'await) : évite la duplication
@@ -2361,7 +2369,8 @@ async function renderSetlistDetail({ animate = true } = {}) {
   add.id = 'btn-add-song';
   add.className = 'add-row';
   add.innerHTML = `${picto('plus')}Ajouter un morceau`;
-  add.addEventListener('click', () => openPickerDialog(sl));
+  // Retirer le dernier morceau l'amène sous le doigt : un double appui l'ouvrait.
+  add.addEventListener('click', (e) => { if (!repeatsRowTap(e)) openPickerDialog(sl); });
   list.appendChild(add);
 
   bindSetlistRows(list, sl);
@@ -2441,8 +2450,8 @@ let drop = null;    // { over, after }
 // Dernier appui sur une action de ligne : { songId, dir, x, y, at }. La ligne se déplace,
 // pas le doigt : un appui répété au même endroit répète l'action sur le MÊME morceau.
 // Sans cela il tombait sur la ligne voisine, défaisait le déplacement ou ouvrait le
-// Lecteur. Après un retrait (dir 0), il ne fait rien. Un autre bouton (à la souris, ils se
-// touchent) est une autre demande : elle passe.
+// Lecteur. Après un retrait (dir 0), il ne fait rien. Un autre bouton est une autre demande :
+// elle passe, sauf au doigt tout près du premier appui, où c'est le doigt qui a glissé.
 const REPEAT_MS = 1200;
 const REPEAT_PX = 40;
 let _rowTap = null;
@@ -2455,9 +2464,10 @@ function rowAction(el) {
 function repeatsRowTap(e) {
   if (!_rowTap || !e.detail) return false; // 0 au clavier, où le foyer suit déjà la ligne
   const action = rowAction(e.target);
-  return (action === null || action === _rowTap.dir)
-    && e.timeStamp - _rowTap.at < REPEAT_MS
-    && Math.hypot(e.clientX - _rowTap.x, e.clientY - _rowTap.y) < REPEAT_PX;
+  const same = action === null || action === _rowTap.dir;
+  const reach = same ? REPEAT_PX : e.pointerType === 'mouse' ? 0 : REPEAT_PX / 2;
+  return e.timeStamp - _rowTap.at < REPEAT_MS
+    && Math.hypot(e.clientX - _rowTap.x, e.clientY - _rowTap.y) < reach;
 }
 
 // Actions des lignes, déléguées à la liste : ouvrir, déplier, déplacer, retirer, glisser.
@@ -2593,11 +2603,12 @@ async function removeSetlistSong(sl, songId) {
   // Sur téléphone la croix de la voisine est repliée : c'est alors sa poignée.
   if (!focusFirst(setlistRow(heir), '.row-x', '.row-more')) $('#btn-add-song')?.focus({ preventScroll: true });
   showToast(`« ${title} » retiré de la setlist`, 'Annuler', async () => {
-    const cur = await db.getSetlist(sl.id);
-    if (!cur || cur.songIds.includes(songId)) return; // rien à restaurer
-    cur.songIds.splice(Math.min(at, cur.songIds.length), 0, songId);
-    if (removedOverride) cur.overrides = { ...cur.overrides, [songId]: removedOverride };
-    await db.updateSetlist(cur);
+    await db.changeSetlist(sl.id, (cur) => {
+      if (cur.songIds.includes(songId)) return false; // rien à restaurer
+      cur.songIds.splice(Math.min(at, cur.songIds.length), 0, songId);
+      if (removedOverride) cur.overrides = { ...cur.overrides, [songId]: removedOverride };
+      return true;
+    });
     await refresh();
     setlistRow(songId)?.querySelector('.song-info').focus({ preventScroll: true });
   });
@@ -3102,7 +3113,7 @@ function cleanupMetronome() {
 let _editShown = {};
 const editFields = () => ({
   title: $('#edit-title').value, artist: $('#edit-artist').value, tags: $('#edit-tags').value,
-  content: $('#edit-content').value, drums: JSON.stringify(readDrumFields().drums), bpm: $('#edit-bpm').value,
+  content: $('#edit-content').value, bpm: $('#edit-bpm').value, ...readDrumFields().drums,
 });
 // Ouvre le dialogue d'édition prérempli avec le morceau
 function openEditDialog(song) {
@@ -3528,9 +3539,11 @@ async function saveEdit(e) {
 
   const { drums, bpm } = readDrumFields();
   // Un champ BPM vidé n'efface pas un tempo déjà connu (celui du métronome).
-  const typed = { title, artist, tags, content, drums, ...(bpm && { bpm }) };
   const now = editFields();
-  for (const key of Object.keys(typed)) if (now[key] !== _editShown[key]) song[key] = typed[key];
+  const touched = (fields) => Object.fromEntries(Object.entries(fields).filter(([key]) => now[key] !== _editShown[key]));
+  Object.assign(song, touched({ title, artist, tags, content, ...(bpm && { bpm }) }));
+  const drumming = touched(drums);
+  if (Object.keys(drumming).length) song.drums = { ...normalizeDrums(song.drums), ...drumming };
 
   // Harden (critique P1) — même raison que saveImport : sur échec, on garde le
   // dialogue et le texte édité plutôt que de fermer sur une modification perdue.
@@ -4329,6 +4342,10 @@ function bindAllEvents() {
     if (e.detail > 0) btn.blur();
   });
   $('#reader-content').addEventListener('scroll', updateConductor, { passive: true });
+  // Le suiveur défile lui-même : sa place compte, jusqu'au prochain geste du meneur.
+  for (const type of ['wheel', 'touchmove']) {
+    $('#reader-content').addEventListener(type, () => { pupitre.lastState = null; }, { passive: true });
+  }
   // Couvre aussi le passage caché → visible : avant, toutes les mesures valent 0.
   new ResizeObserver(() => { conductor.current = -1; updateConductor(); followScroll(); }).observe($('#reader-content'));
 
@@ -4786,7 +4803,7 @@ function showToast(message, actionLabel, onAction, ms = 10000, variant = '') {
   if (dlg) {
     el.popover = 'manual';
     el.showPopover?.();
-    dlg.addEventListener('close', () => { if (el === _toastEl) document.body.append(el); }, { once: true });
+    dlg.addEventListener('close', () => { if (el === _toastEl) { el.popover = null; document.body.append(el); } }, { once: true });
   }
   _toastEl = el;
   // Issue 4 (WCAG 2.2.1) — délai à 10 s + pause au survol/focus pour laisser le
